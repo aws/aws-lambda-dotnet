@@ -292,6 +292,33 @@ resolves "latest". Modules are copied into the project's `modules/` folder, foll
 and `Build-LambdaPSRuntimePackage` (for a SelfContainedZip) also harvest `#Requires -Modules` from the
 handler under the same rules.
 
+A function bound to a customer-managed runtime finds modules in three places. Pick one for each module:
+
+| Place | Use it for |
+|---|---|
+| The runtime | Modules every function on the runtime uses, AWS.Tools included. Changing one means a new runtime version. |
+| A layer (`/opt/modules`) | Modules a few functions share. |
+| The function's `modules/` folder | Modules only that function uses. |
+
+It searches the function's folder, then the layers', then the runtime's. An import by name takes the first
+folder that has the module, not the highest version; an import or `#Requires` that names a `RequiredVersion`
+takes that version from any folder. Within a folder the highest version wins, and a later layer's files replace
+an earlier layer's. In the other packaging forms the runtime's modules share a folder: a Layer runtime's share
+`/opt/modules` with the layers', a self-contained `.zip`'s share the function's folder, and a
+Container-per-function image puts the function's modules in the runtime's folder. A module in a shared folder
+overrides the runtime's, by name, only at a higher version. The runtime sets `PSModulePath` itself, so a value
+set on the function is not used.
+
+Within those limits, a function or layer can ship its own version of a runtime module, unless another runtime
+module requires that module at an exact `RequiredVersion`, as each AWS.Tools module requires its
+AWS.Tools.Common. For AWS.Tools and other binary modules, only the version loaded first can be used: importing
+the other, or naming its `RequiredVersion` in `#Requires`, fails, for AWS.Tools with "Assembly with same name is
+already loaded", and an autoloaded cmdlet silently uses the loaded version. For script modules, both versions
+can stay loaded, and which one a call reaches, the requiring module's calls included, depends on import order and
+the handler form and can change after the first invocation, even when the handler imports its version with
+`-RequiredVersion`. To override such a module, ship the module that requires it in the function too, at a
+version that works with yours. Ship every AWS.Tools module a function uses at one version.
+
 A module (or dependency) that is not installed locally is handled by `-MissingModuleAction`, on the
 scaffolders, `Compress-LambdaPSFunctionPackage`, `Build-LambdaPSRuntimePackage` and both deploy
 cmdlets:
