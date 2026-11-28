@@ -1,0 +1,18 @@
+﻿using Amazon.Lambda.Annotations;
+using Amazon.Lambda.Annotations.APIGateway;
+using Amazon.Lambda.Core;
+using System;
+
+namespace TestServerlessApp
+{
+    public class ComplexHeaderParameter
+    {
+        // This fails because the header parameter 'requestId' is of type Guid, which is not a supported header parameter type.
+        [LambdaFunction(ResourceName = "TestHeaderParams", Policies = "AdministratorAccess")]
+        [RestApi(LambdaHttpMethod.Get, "/api/say-hello")]
+        public string SayHello([FromHeader] Guid requestId, ILambdaContext context)
+        {
+            return $"Hello! {requestId}";
+        }
+    }
+}

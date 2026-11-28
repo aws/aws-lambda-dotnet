@@ -1,0 +1,11 @@
+{
+  "Projects": [
+    {
+      "Name": "Amazon.Lambda.Annotations",
+      "Type": "Patch",
+      "ChangelogMessages": [
+        "Report a compile-time diagnostic (AWSLambda0146) when a [FromHeader] parameter uses a type other than a primitive .NET type or an enumerable of one, instead of generating code that fails at runtime"
+      ]
+    }
+  ]
+}
