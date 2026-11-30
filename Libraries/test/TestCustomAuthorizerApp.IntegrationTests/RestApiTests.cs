@@ -61,14 +61,10 @@ public class RestApiTests : IAssemblyFixture<IntegrationTestContextFixture>
     [Fact]
     public async Task RestUserInfo_WithMissingAuthorizerContextKey_ReturnsUnauthorized()
     {
-        // Arrange - use partial-context token that authorizes but omits expected context keys
-        var request = new HttpRequestMessage(HttpMethod.Get, $"{_fixture.RestApiUrl}/api/rest-user-info");
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "partial-context");
-
-        // Act
-        var response = await _fixture.HttpClient.SendAsync(request);
+        // Act - use partial-context token that authorizes but omits expected context keys
+        var response = await _fixture.GetWithTokenAsync($"{_fixture.RestApiUrl}/api/rest-user-info", "partial-context");
 
         // Assert - generated Lambda handler returns 401 when context key is missing
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        await ResponseAssert.StatusCodeAsync(HttpStatusCode.Unauthorized, response);
     }
 }
