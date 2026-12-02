@@ -741,9 +741,9 @@ namespace Amazon.Lambda.Tests
         }
 
         [Fact]
-        public void JsonLoggingHandlesTemplateSyntaxAndMissingProperties()
+        public void JsonLoggingHandlesTemplateSyntax()
         {
-            const string template = "{{literal}} {@Payload} {$Cost} {Count,8:N0} {Missing} {Tail}";
+            const string template = "{{literal}} {@Payload} {$Cost} {Count,8:N0} {Tail}";
             var payload = new object();
             var state = new List<KeyValuePair<string, object>>
             {
@@ -759,8 +759,25 @@ namespace Amazon.Lambda.Tests
 
             Assert.Equal(template, capturedLog.MessageTemplate);
             Assert.Equal(
-                new object[] { payload, 9.5m, 1234, null, "done", "unused" },
+                new object[] { payload, 9.5m, 1234, "done", "unused" },
                 capturedLog.Parameters);
+        }
+
+        [Fact]
+        public void JsonLoggingKeepsStateOrderWhenPlaceholderNameIsMissing()
+        {
+            // A custom state whose keys don't match the placeholder names but whose values are in template
+            // order binds correctly by position, so it must not be reordered.
+            var state = new List<KeyValuePair<string, object>>
+            {
+                new KeyValuePair<string, object>("path", "/x"),
+                new KeyValuePair<string, object>("method", "GET"),
+                new KeyValuePair<string, object>("{OriginalFormat}", "{Path} {Method}")
+            };
+
+            var capturedLog = CaptureJsonLog(state);
+
+            Assert.Equal(new object[] { "/x", "GET" }, capturedLog.Parameters);
         }
 
         [Fact]
@@ -1493,6 +1510,12 @@ namespace Amazon.Lambda.Tests
             // so it must match the number of properties RuntimeSupport will bind arguments to.
             Assert.Equal(runtimeSupportProperties.Count, ourCount);
 
+            // Reordering state values to follow the template also relies on finding the placeholders in the
+            // same order RuntimeSupport binds arguments to them.
+            Assert.Equal(
+                runtimeSupportProperties.Select(p => p.MessageToken),
+                InvokeParseTemplateTokens(template).Select(token => "{" + token + "}"));
+
             Assert.True(
                 ours.SetEquals(runtimeSupport),
                 $"Parser divergence for template \"{template}\": " +
@@ -1519,6 +1542,19 @@ namespace Amazon.Lambda.Tests
             var names = (HashSet<string>)method.Invoke(null, args);
             propertyCount = (int)args[1];
             return names;
+        }
+
+        /// <summary>
+        /// Invokes the private static LambdaILogger.ParseTemplateTokens via reflection.
+        /// </summary>
+        private static IReadOnlyList<string> InvokeParseTemplateTokens(string template)
+        {
+            var method = typeof(LambdaLoggerOptions).Assembly
+                .GetType("Microsoft.Extensions.Logging.LambdaILogger")
+                .GetMethod("ParseTemplateTokens", BindingFlags.NonPublic | BindingFlags.Static);
+            Assert.NotNull(method);
+
+            return (IReadOnlyList<string>)method.Invoke(null, new object[] { template });
         }
 
         private static string GetAppSettingsPath(string fileName)
