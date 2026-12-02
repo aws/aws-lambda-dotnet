@@ -1,0 +1,11 @@
+{
+  "Projects": [
+    {
+      "Name": "Amazon.Lambda.DurableExecution",
+      "Type": "Patch",
+      "ChangelogMessages": [
+        "Fix a durable execution failing with \"Invalid checkpoint token\" on every retry when the branches of a parallel operation completed in different invocations."
+      ]
+    }
+  ]
+}
