@@ -193,23 +193,8 @@
         <Exec Command="dotnet tool uninstall -g Amazon.Lambda.TestTool-8.0" IgnoreExitCode="true"/>
         <Exec Command="dotnet tool install --add-source . -g Amazon.Lambda.TestTool-8.0" WorkingDirectory="../Deployment"/>
 	</Target>
-    <!-- Builds every library in one MSBuild session (this file re-invoked with -restore -m) instead of one
-         "dotnet msbuild" process per library. Each shared project reference is then built once and
-         independent libraries build in parallel, which was the slowest part of the CI unit test phase. -->
     <Target Name="build-project-packages">
-        <Exec Command="dotnet msbuild &quot;$(MSBuildThisFileFullPath)&quot; -restore -m -t:build-libraries /p:Configuration=$(Configuration) /p:AssemblyOriginatorKeyFile=$(AssemblyOriginatorKeyFile) /p:SignAssembly=$(SignAssembly)"/>
-    </Target>
-    <!-- Run by the -restore switch above. Restores run one at a time because the libraries share
-         project references, and concurrent restores of the same project race on its obj folder. -->
-    <Target Name="Restore">
-        <MSBuild Projects="@(LibraryName)" Targets="Restore" BuildInParallel="false"/>
-    </Target>
-    <Target Name="build-libraries">
-        <MSBuild Projects="@(LibraryName)" Targets="Build" BuildInParallel="true"/>
-    </Target>
-    <!-- Equivalent of running $(PackCommand) in each library folder. -->
-    <Target Name="pack-libraries">
-        <MSBuild Projects="@(LibraryName)" Targets="Pack" BuildInParallel="true" Properties="NoBuild=true;_IsPacking=true;PackageOutputPath=$(MSBuildThisFileDirectory)/../Deployment/nuget-packages"/>
+        <Exec Command="dotnet msbuild -restore /p:Configuration=$(Configuration) /p:AssemblyOriginatorKeyFile=$(AssemblyOriginatorKeyFile) /p:SignAssembly=$(SignAssembly)" WorkingDirectory="..\Libraries\src\%(LibraryName.FileName)"/>
     </Target>
     <Target Name="testtoolv2-tests" DependsOnTargets="testtoolv2-unit-tests;testtoolv2-integ-tests"></Target>
     <Target Name="testtoolv2-build">
@@ -244,7 +229,23 @@
              projects are picked up automatically, and exits non-zero if any project fails. -->
         <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildThisFileDirectory)run-integ-tests-parallel.ps1&quot; -Configuration $(Configuration)"/>
     </Target>
-    <Target Name="create-nuget-packages-cicd" DependsOnTargets="build-project-packages">
-        <Exec Command="dotnet msbuild &quot;$(MSBuildThisFileFullPath)&quot; -m -t:pack-libraries /p:Configuration=$(Configuration)"/>
+    <!-- Builds and packs every library in one MSBuild session (this file re-invoked with -restore -m)
+         instead of one "dotnet msbuild" and one "dotnet pack" process per library. Each shared project
+         reference is then built once and independent libraries build in parallel. Used by the test
+         targets only; the release build keeps using build-project-packages. -->
+    <Target Name="create-nuget-packages-cicd">
+        <Exec Command="dotnet msbuild &quot;$(MSBuildThisFileFullPath)&quot; -restore -m -t:build-libraries -t:pack-libraries /p:Configuration=$(Configuration) /p:AssemblyOriginatorKeyFile=$(AssemblyOriginatorKeyFile) /p:SignAssembly=$(SignAssembly)"/>
+    </Target>
+    <!-- Run by the -restore switch above. Restores run one at a time because the libraries share
+         project references, and concurrent restores of the same project race on its obj folder. -->
+    <Target Name="Restore">
+        <MSBuild Projects="@(LibraryName)" Targets="Restore" BuildInParallel="false"/>
+    </Target>
+    <Target Name="build-libraries">
+        <MSBuild Projects="@(LibraryName)" Targets="Build" BuildInParallel="true"/>
+    </Target>
+    <!-- Equivalent of running $(PackCommand) in each library folder. -->
+    <Target Name="pack-libraries">
+        <MSBuild Projects="@(LibraryName)" Targets="Pack" BuildInParallel="true" Properties="NoBuild=true;_IsPacking=true;PackageOutputPath=$(MSBuildThisFileDirectory)/../Deployment/nuget-packages"/>
     </Target>
 </Project>
