@@ -783,6 +783,12 @@ internal sealed class DurableFunctionDeployment : IAsyncDisposable
             UseShellExecute = false
         };
 
+        // MSBuild worker nodes and build servers started by the child outlive it and inherit the
+        // redirected stdout/stderr pipes. Reading those streams to the end below would then block
+        // for the ~15 minute idle lifetime of the nodes, so make them exit with the build.
+        psi.Environment["MSBUILDDISABLENODEREUSE"] = "1";
+        psi.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] = "0";
+
         var process = System.Diagnostics.Process.Start(psi)!;
 
         if (stdin != null)
