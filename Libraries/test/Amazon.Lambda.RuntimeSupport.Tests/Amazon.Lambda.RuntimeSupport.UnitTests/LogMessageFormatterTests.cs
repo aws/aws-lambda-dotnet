@@ -12,7 +12,7 @@ using static Amazon.Lambda.RuntimeSupport.UnitTests.LogMessageFormatterTests;
 
 namespace Amazon.Lambda.RuntimeSupport.UnitTests
 {
-    [Collection("StructuredLogging")]
+    [Collection("RuntimeSupportStateCheck")]
     public class LogMessageFormatterTests
     {
         [Fact]

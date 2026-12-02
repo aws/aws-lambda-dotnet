@@ -25,6 +25,13 @@ namespace IntegrationTests.Helpers
                 WorkingDirectory = workingDirectory
             };
 
+            // Build commands run by the child (dotnet restore, dotnet lambda deploy-serverless) can leave
+            // MSBuild worker nodes and build servers running after the command exits. Those processes
+            // inherit the redirected stdout/stderr pipes, and WaitForExitAsync does not return until the
+            // pipes close, so the caller would block for the ~15 minute idle lifetime of the nodes.
+            processStartInfo.Environment["MSBUILDDISABLENODEREUSE"] = "1";
+            processStartInfo.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] = "0";
+
             var process = Process.Start(processStartInfo);
             if (null == process)
                 throw new Exception("Process.Start failed to return a non-null process");

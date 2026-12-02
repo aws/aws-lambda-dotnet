@@ -20,10 +20,10 @@ namespace Amazon.Lambda.RuntimeSupport.UnitTests
     /// share a single formatter instance.
     ///
     /// The test injects an IEnvironmentVariables so it never mutates the process-wide AWS_LAMBDA_LOG_FORMAT (which
-    /// would race with other tests). It is placed in the serial "StructuredLogging" collection because
+    /// would race with other tests). It is placed in the serial "RuntimeSupportStateCheck" collection because
     /// ConfigureStructuredLogging mutates a process-wide static on LambdaLogger.
     /// </summary>
-    [Collection("StructuredLogging")]
+    [Collection("RuntimeSupportStateCheck")]
     public class SharedFormatterStructuredLoggingTests
     {
         /// <summary>A value type that serializes to "{}" under default options (mirrors NodaTime.Instant).</summary>

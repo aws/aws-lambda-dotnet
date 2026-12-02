@@ -26,6 +26,14 @@ using Xunit;
 
 namespace Amazon.Lambda.RuntimeSupport.UnitTests
 {
+    /// <summary>
+    /// Serializes every test class that mutates process-wide state on <c>Amazon.Lambda.Core.LambdaLogger</c>.
+    /// Constructing a <c>LogLevelLoggerWriter</c> (which every test runtime API client does) or calling
+    /// <c>LambdaLogger.ConfigureStructuredLogging</c> replaces LambdaLogger's static logging callbacks, so the
+    /// last one constructed wins. Tests that assert on captured log output fail intermittently if another
+    /// class replaces the callbacks in parallel, so all such classes must be in this single collection.
+    /// See https://github.com/aws/aws-lambda-dotnet/issues/2350.
+    /// </summary>
     [CollectionDefinition("RuntimeSupportStateCheck")]
     public class RuntimeSupportStateCheckCollection { }
 
