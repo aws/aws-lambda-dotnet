@@ -1,0 +1,222 @@
+# EXPERIMENT: runs the same test targets as the CodeBuild-backed "AWS CI" workflow, but entirely on
+# the GitHub runner. The integration tests talk to a local AWS Emulator
+# (https://github.com/aws/aws-emulator) instead of a real AWS account, so this workflow needs no
+# AWS role, secrets or OIDC permissions.
+#
+# No test code is changed. The emulator is wired in through environment variables only
+# (AWS_ENDPOINT_URL etc.), which the AWS SDK for .NET, the AWS CLI and Amazon.Lambda.Tools all read.
+# Many tests are expected to fail (for example anything that calls a real execute-api or ALB URL);
+# the point is to see how far this gets.
+name: Emulator CI (experiment)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - dspin/emulator-ci
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  unit-tests:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          # Same SDKs as buildtools/ci.buildspec.yml.
+          dotnet-version: |
+            3.1.x
+            6.0.x
+            8.0.x
+            9.0.x
+            10.0.x
+            11.0.x
+
+      - name: Test Tool v2 unit tests
+        run: dotnet msbuild buildtools/build.proj /t:testtoolv2-unit-tests /p:Cicd=true
+
+      - name: Library unit tests
+        if: ${{ !cancelled() }}
+        run: dotnet msbuild buildtools/build.proj /t:unit-tests /p:Cicd=true
+
+  integ-tests:
+    name: Integ (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      # Every project gets its own runner and its own emulator; let them all finish so one run
+      # shows the full picture.
+      fail-fast: false
+      matrix:
+        include:
+          # "region" is the region each project hard-codes; the emulator is single-region.
+          - name: TestServerlessApp
+            project: Libraries/test/TestServerlessApp.IntegrationTests
+            region: us-west-2
+          - name: TestServerlessApp.ALB
+            project: Libraries/test/TestServerlessApp.ALB.IntegrationTests
+            region: us-west-2
+          - name: TestCustomAuthorizerApp
+            project: Libraries/test/TestCustomAuthorizerApp.IntegrationTests
+            region: us-west-2
+          - name: TestDurableServerlessApp
+            project: Libraries/test/TestDurableServerlessApp.IntegrationTests
+            region: us-east-1
+          - name: DurableExecution
+            project: Libraries/test/Amazon.Lambda.DurableExecution.IntegrationTests
+            region: us-east-1
+          - name: RuntimeSupport
+            project: Libraries/test/Amazon.Lambda.RuntimeSupport.Tests/Amazon.Lambda.RuntimeSupport.IntegrationTests
+            region: us-west-2
+          - name: OCI.Builder
+            project: Libraries/test/AWS.OCI.Builder.IntegrationTests
+            region: us-west-2
+          - name: TestTool-v2
+            project: Tools/LambdaTestTool-v2/tests/Amazon.Lambda.TestTool.IntegrationTests
+            region: us-west-2
+    env:
+      EMULATOR_PORT: 9297
+      # The test fixtures run deployment scripts and wait for the script's output pipe to close,
+      # with no timeout. MSBuild worker nodes and build servers started inside those scripts stay
+      # alive for ~15 minutes holding that pipe, so make every build process exit when it is done.
+      # Do NOT also set UseSharedCompilation=false: without the compiler server the
+      # Amazon.Lambda.Annotations source generator fails to load (CS8785) and generates nothing.
+      MSBUILDDISABLENODEREUSE: 1
+      DOTNET_CLI_USE_MSBUILD_SERVER: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: |
+            3.1.x
+            6.0.x
+            8.0.x
+            9.0.x
+            10.0.x
+            11.0.x
+
+      # Build before starting the emulator so the build time doesn't count against its idle timeout.
+      - name: Build
+        run: dotnet build -c Release "${{ matrix.project }}"
+
+      - name: Install AWS Emulator
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/aws-emulator.deb" \
+            https://downloads.aws.com/aws-emulator/packages/aws-emulator/LTS/latest/aws-emulator_amd64.deb
+          sudo apt-get install -y "$RUNNER_TEMP/aws-emulator.deb"
+          aws-emulator --version
+
+      - name: Start AWS Emulator
+        env:
+          TEST_REGION: ${{ matrix.region }}
+        run: |
+          nohup aws-emulator --port "$EMULATOR_PORT" --telemetry off --idle-timeout 1800 \
+            > "$RUNNER_TEMP/aws-emulator.log" 2>&1 &
+          dir="$HOME/.aws/emulator/$EMULATOR_PORT"
+          for i in $(seq 60); do
+            if [ -f "$dir/ca.pem" ] && curl -sf --cacert "$dir/ca.pem" "https://127.0.0.1:$EMULATOR_PORT/__admin/health" > /dev/null; then
+              echo "Emulator is healthy"
+              # SSL_CERT_FILE / AWS_CA_BUNDLE REPLACE the default trust store. The tests also need
+              # public HTTPS (NuGet restores, dotnet tool install), so trust the system roots plus
+              # the emulator's self-signed CA.
+              bundle="$RUNNER_TEMP/ca-bundle-with-emulator.pem"
+              cat /etc/ssl/certs/ca-certificates.crt "$dir/ca.pem" > "$bundle"
+              {
+                echo "AWS_ENDPOINT_URL=https://127.0.0.1:$EMULATOR_PORT"
+                echo "AWS_SHARED_CREDENTIALS_FILE=$dir/emulator_credentials"
+                echo "AWS_CONFIG_FILE=$dir/config"
+                echo "AWS_CA_BUNDLE=$bundle"
+                echo "SSL_CERT_FILE=$bundle"
+                echo "AWS_EC2_METADATA_DISABLED=true"
+                echo "AWS_DISABLE_HOST_PREFIX_INJECTION=true"
+                echo "AWS_REGION=$TEST_REGION"
+                echo "AWS_DEFAULT_REGION=$TEST_REGION"
+              } >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Emulator did not become healthy"
+          cat "$RUNNER_TEMP/aws-emulator.log"
+          exit 1
+
+      - name: Verify requests reach the emulator
+        # The emulator always answers as account 000000000000. Anything else means the variables
+        # above are not taking effect, so stop rather than run the tests against something else.
+        run: |
+          account=$(aws sts get-caller-identity --query Account --output text)
+          echo "Caller account: $account"
+          test "$account" = "000000000000"
+
+      - name: Run integration tests
+        run: |
+          # --blame-hang: if no test finishes for 2 minutes, kill the test host and report which
+          # test was running, instead of sitting there until the job timeout.
+          dotnet test -c Release --no-build \
+            --blame-hang --blame-hang-timeout 2m --blame-hang-dump-type none \
+            --logger "console;verbosity=detailed" \
+            --logger "trx;LogFileName=results.trx" \
+            --results-directory "$RUNNER_TEMP/test-results" \
+            "${{ matrix.project }}"
+
+      - name: Test summary
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          SUITE: ${{ matrix.name }}
+        run: |
+          $trx = Join-Path $env:RUNNER_TEMP 'test-results/results.trx'
+          if (-not (Test-Path $trx))
+          {
+              "### $env:SUITE`nNo test results were produced (build, emulator or test host failure)." >> $env:GITHUB_STEP_SUMMARY
+              exit 0
+          }
+          [xml]$xml = Get-Content $trx
+          $c = $xml.TestRun.ResultSummary.Counters
+          $lines = @(
+              "### $env:SUITE",
+              "| total | passed | failed | not executed |",
+              "|---|---|---|---|",
+              "| $($c.total) | $($c.passed) | $($c.failed) | $([int]$c.total - [int]$c.executed) |"
+          )
+          $failed = @($xml.TestRun.Results.UnitTestResult | Where-Object { $_.outcome -eq 'Failed' })
+          if ($failed.Count -gt 0)
+          {
+              $lines += ""
+              $lines += "<details><summary>Failed tests</summary>"
+              $lines += ""
+              foreach ($t in $failed)
+              {
+                  $message = "$($t.Output.ErrorInfo.Message)".Split("`n")[0]
+                  if ($message.Length -gt 300) { $message = $message.Substring(0, 300) + '...' }
+                  $message = $message.Replace('|', '\|').Replace('<', '&lt;')
+                  $lines += "- ``$($t.testName)``: $message"
+              }
+              $lines += ""
+              $lines += "</details>"
+          }
+          $lines -join "`n" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Emulator log
+        if: ${{ !cancelled() }}
+        run: tail -n 500 "$RUNNER_TEMP/aws-emulator.log" || true
