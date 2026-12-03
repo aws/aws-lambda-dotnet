@@ -141,7 +141,6 @@ try
         Write-Host "Added TestTable resource to serverless.template"
     }
 
-    dotnet restore
     Write-Host "Creating CloudFormation Stack $identifier, Architecture $arch, Runtime $runtime"
     dotnet lambda deploy-serverless --template-parameters "ArchitectureTypeParameter=$arch"
     if (!$?)

@@ -736,13 +736,13 @@ internal sealed class DurableFunctionDeployment : IAsyncDisposable
                       Projects="@(FunctionProject)"
                       Targets="Restore"
                       BuildInParallel="false"
-                      Properties="Configuration=Release;RuntimeIdentifier=linux-x64;SelfContained=false" />
+                      Properties="Configuration=Release;RuntimeIdentifier=linux-x64;SelfContained=false;GenerateRuntimeConfigurationFiles=true" />
                     <!-- Then publish in parallel; restore is already done so no shared-output race. -->
                     <MSBuild
                       Projects="@(FunctionProject)"
                       Targets="Publish"
                       BuildInParallel="true"
-                      Properties="Configuration=Release;RuntimeIdentifier=linux-x64;SelfContained=false;PublishDir=bin\publish\" />
+                      Properties="Configuration=Release;RuntimeIdentifier=linux-x64;SelfContained=false;GenerateRuntimeConfigurationFiles=true;PublishDir=bin\publish\" />
                   </Target>
                 </Project>
                 """;

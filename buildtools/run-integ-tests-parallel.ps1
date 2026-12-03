@@ -55,6 +55,18 @@ foreach ($project in $projects)
     }
 }
 
+# The deployments also build in parallel, and they share the libraries under Libraries/src. Publish
+# the deployed apps once here, the way the deployments do, so the parallel builds leave the libraries alone.
+foreach ($app in 'TestCustomAuthorizerApp', 'TestDurableServerlessApp', 'TestServerlessApp', 'TestServerlessApp.ALB')
+{
+    dotnet publish -c $Configuration --os linux -p:GenerateRuntimeConfigurationFiles=true (Join-Path $TestRoot $app)
+    if ($LASTEXITCODE -ne 0)
+    {
+        Write-Host "Publish failed for $app (exit $LASTEXITCODE)."
+        exit 1
+    }
+}
+
 $results = $projects | ForEach-Object -ThrottleLimit $ThrottleLimit -Parallel {
     $project = $_
     $name = [System.IO.Path]::GetFileNameWithoutExtension($project)
