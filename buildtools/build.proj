@@ -227,7 +227,7 @@
              projects share no state and are run concurrently to cut the integ-test wall-clock time.
              The helper script discovers projects by convention (*.IntegrationTests.csproj) so new
              projects are picked up automatically, and exits non-zero if any project fails. -->
-        <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildThisFileDirectory)run-integ-tests-parallel.ps1&quot; -Configuration $(Configuration)"/>
+        <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildThisFileDirectory)run-integ-tests-parallel.ps1&quot; -Configuration $(Configuration)" IgnoreStandardErrorWarningFormat="true"/>
     </Target>
     <!-- Builds and packs every library in one MSBuild session (this file re-invoked with -restore -m)
          instead of one "dotnet msbuild" and one "dotnet pack" process per library. Each shared project

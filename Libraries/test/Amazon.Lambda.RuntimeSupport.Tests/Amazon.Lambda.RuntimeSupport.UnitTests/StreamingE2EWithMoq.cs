@@ -32,9 +32,10 @@ namespace Amazon.Lambda.RuntimeSupport.UnitTests
     /// <c>LambdaLogger.ConfigureStructuredLogging</c> replaces LambdaLogger's static logging callbacks, so the
     /// last one constructed wins. Tests that assert on captured log output fail intermittently if another
     /// class replaces the callbacks in parallel, so all such classes must be in this single collection.
-    /// See https://github.com/aws/aws-lambda-dotnet/issues/2350.
+    /// Parallelization is disabled so the collection also never runs alongside classes outside it,
+    /// some of which construct a <c>LogLevelLoggerWriter</c> as well.
     /// </summary>
-    [CollectionDefinition("RuntimeSupportStateCheck")]
+    [CollectionDefinition("RuntimeSupportStateCheck", DisableParallelization = true)]
     public class RuntimeSupportStateCheckCollection { }
 
     /// <summary>
