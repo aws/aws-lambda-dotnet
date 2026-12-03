@@ -83,7 +83,6 @@ try
     {
         throw "Failed to create the following bucket: $identifier"
     }
-    dotnet restore
 
     # Deploy with retries. The stack contains many Lambda functions that each reference
     # an IAM role created in the same stack. CloudFormation occasionally calls Lambda

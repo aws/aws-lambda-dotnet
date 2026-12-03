@@ -18,6 +18,14 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# The tests start builds as child processes (deployment scripts, dotnet lambda, dotnet build) and wait
+# for the child's redirected output to close. MSBuild worker nodes and build servers left running by
+# those builds inherit the output pipes and keep them open for their ~15 minute idle lifetime, which
+# stalled whichever test project happened to start them. Every process started from here inherits
+# these settings, so no build in the integ test phase leaves such processes behind.
+$env:MSBUILDDISABLENODEREUSE = '1'
+$env:DOTNET_CLI_USE_MSBUILD_SERVER = '0'
+
 $projects = Get-ChildItem -Path $TestRoot -Recurse -Filter "*.IntegrationTests.csproj" |
     Select-Object -ExpandProperty FullName |
     Sort-Object
@@ -43,6 +51,18 @@ foreach ($project in $projects)
     if ($LASTEXITCODE -ne 0)
     {
         Write-Host "Build failed for $project (exit $LASTEXITCODE)."
+        exit 1
+    }
+}
+
+# The deployments also build in parallel, and they share the libraries under Libraries/src. Publish
+# the deployed apps once here, the way the deployments do, so the parallel builds leave the libraries alone.
+foreach ($app in 'TestCustomAuthorizerApp', 'TestDurableServerlessApp', 'TestServerlessApp', 'TestServerlessApp.ALB')
+{
+    dotnet publish -c $Configuration --os linux -p:GenerateRuntimeConfigurationFiles=true (Join-Path $TestRoot $app)
+    if ($LASTEXITCODE -ne 0)
+    {
+        Write-Host "Publish failed for $app (exit $LASTEXITCODE)."
         exit 1
     }
 }

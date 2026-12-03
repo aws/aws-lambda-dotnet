@@ -385,8 +385,10 @@ namespace Amazon.Lambda.RuntimeSupport.IntegrationTests
             {
                 try
                 {
+                    // Only a successful response means the endpoint is serving. API Gateway returns
+                    // other errors (not just 500) while a new deployment is still propagating.
                     var response = await httpClient.GetAsync(_apiUrl);
-                    if (response.StatusCode != HttpStatusCode.InternalServerError)
+                    if (response.StatusCode == HttpStatusCode.OK)
                     {
                         return;
                     }

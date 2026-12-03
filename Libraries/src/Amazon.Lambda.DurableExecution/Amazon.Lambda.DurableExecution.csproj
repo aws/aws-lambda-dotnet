@@ -58,7 +58,7 @@
     <PropertyGroup>
       <_DurableUserAgentVersionFile>$(IntermediateOutputPath)DurableUserAgentVersion.g.cs</_DurableUserAgentVersionFile>
     </PropertyGroup>
-    <WriteLinesToFile File="$(_DurableUserAgentVersionFile)" Lines="namespace Amazon.Lambda.DurableExecution.Internal { internal static partial class DurableUserAgent { internal const string AssemblyVersion = &quot;$(Version)&quot;%3B } }" Overwrite="true" />
+    <WriteLinesToFile File="$(_DurableUserAgentVersionFile)" Lines="namespace Amazon.Lambda.DurableExecution.Internal { internal static partial class DurableUserAgent { internal const string AssemblyVersion = &quot;$(Version)&quot;%3B } }" Overwrite="true" WriteOnlyWhenDifferent="true" />
     <ItemGroup>
       <Compile Include="$(_DurableUserAgentVersionFile)" />
     </ItemGroup>

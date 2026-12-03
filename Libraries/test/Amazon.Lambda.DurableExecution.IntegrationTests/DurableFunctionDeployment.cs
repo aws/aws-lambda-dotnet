@@ -736,13 +736,13 @@ internal sealed class DurableFunctionDeployment : IAsyncDisposable
                       Projects="@(FunctionProject)"
                       Targets="Restore"
                       BuildInParallel="false"
-                      Properties="Configuration=Release;RuntimeIdentifier=linux-x64;SelfContained=false" />
+                      Properties="Configuration=Release;RuntimeIdentifier=linux-x64;SelfContained=false;GenerateRuntimeConfigurationFiles=true" />
                     <!-- Then publish in parallel; restore is already done so no shared-output race. -->
                     <MSBuild
                       Projects="@(FunctionProject)"
                       Targets="Publish"
                       BuildInParallel="true"
-                      Properties="Configuration=Release;RuntimeIdentifier=linux-x64;SelfContained=false;PublishDir=bin\publish\" />
+                      Properties="Configuration=Release;RuntimeIdentifier=linux-x64;SelfContained=false;GenerateRuntimeConfigurationFiles=true;PublishDir=bin\publish\" />
                   </Target>
                 </Project>
                 """;
@@ -782,6 +782,12 @@ internal sealed class DurableFunctionDeployment : IAsyncDisposable
             RedirectStandardInput = stdin != null,
             UseShellExecute = false
         };
+
+        // MSBuild worker nodes and build servers started by the child outlive it and inherit the
+        // redirected stdout/stderr pipes. Reading those streams to the end below would then block
+        // for the ~15 minute idle lifetime of the nodes, so make them exit with the build.
+        psi.Environment["MSBUILDDISABLENODEREUSE"] = "1";
+        psi.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] = "0";
 
         var process = System.Diagnostics.Process.Start(psi)!;
 

@@ -5,6 +5,7 @@ using Xunit;
 using static Amazon.Lambda.RuntimeSupport.Bootstrap.Constants;
 
 namespace Amazon.Lambda.RuntimeSupport.UnitTests;
+[Collection("RuntimeSupportStateCheck")]
 public class SnapstartTests 
 {
     readonly TestHandler _testFunction;
