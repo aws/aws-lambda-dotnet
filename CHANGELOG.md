@@ -1,3 +1,8 @@
+## Release 2026-12-04
+
+### AWSLambdaPSCore PowerShell Module (5.0.4)
+* Clarify in the `New-AWSPowerShellLambdaPackage` and `New-AWSPowerShellLambda` cmdlet help that `-ScriptPath` and `-ProjectDirectory` belong to separate parameter sets, and that `-ProjectDirectory` requires a folder containing a .NET project file
+
 ## Release 2026-11-19
 
 ### Amazon.Lambda.Templates (8.1.3)
