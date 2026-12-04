@@ -1,5 +1,17 @@
 ## Release 2026-12-04
 
+### Amazon.Lambda.Logging.AspNetCore (5.1.1)
+* Fix JSON structured logs whose state values use a different order than their message template.
+### Amazon.Lambda.Annotations (2.4.3)
+* Report a compile-time diagnostic (AWSLambda0146) when a [FromHeader] parameter uses a type other than a primitive .NET type or an enumerable of one, instead of generating code that fails at runtime
+* Mark generated Lambda handler and executable bootstrap code for coverage and analysis tools.
+### Amazon.Lambda.RuntimeSupport (2.3.2)
+* Distinguish multiple dependency or runtime configuration files from missing files in bootstrap diagnostics.
+### Amazon.Lambda.DurableExecution (2.2.2)
+* Fix a durable execution failing with "Invalid checkpoint token" on every retry when the branches of a parallel operation completed in different invocations.
+
+## Release 2026-12-04
+
 ### AWSLambdaPSCore PowerShell Module (5.0.4)
 * Clarify in the `New-AWSPowerShellLambdaPackage` and `New-AWSPowerShellLambda` cmdlet help that `-ScriptPath` and `-ProjectDirectory` belong to separate parameter sets, and that `-ProjectDirectory` requires a folder containing a .NET project file
 
