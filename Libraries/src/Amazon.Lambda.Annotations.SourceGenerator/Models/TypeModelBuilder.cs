@@ -26,6 +26,11 @@ namespace Amazon.Lambda.Annotations.SourceGenerator.Models
         /// </summary>
         public static TypeModel Build(ITypeSymbol symbol, GeneratorExecutionContext context, INamespaceSymbol generatedNamespace)
         {
+            // A source symbol's namespace only lists members declared in source. Use the compilation namespace so
+            // namespaces contributed by referenced assemblies (for example a shared Acme.Common library) are also seen.
+            if (generatedNamespace != null)
+                generatedNamespace = context.Compilation.GetCompilationNamespace(generatedNamespace) ?? generatedNamespace;
+
             bool isGenericType;
             if (symbol is INamedTypeSymbol)
                 isGenericType = ((INamedTypeSymbol)symbol)?.IsGenericType ?? false;
