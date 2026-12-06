@@ -4,7 +4,7 @@
       "Name": "Amazon.Lambda.Annotations",
       "Type": "Patch",
       "ChangelogMessages": [
-        "Fix source generator namespace resolution for service parameter types."
+        "Qualify parameter, return and startup types with global:: in generated handlers when a namespace shadows their root namespace."
       ]
     }
   ]

@@ -138,15 +138,35 @@ namespace TestApp
             new object[] { "" },
         };
 
-        [Fact]
-        public void FromServicesType_IsResolvedFromGlobalNamespaceWhenNestedNamespaceShadowsIt()
+        // The generated handler is emitted into Acme.EventDistributor.Trigger, where "Common" binds to the
+        // Acme.Common namespace instead of the global Common namespace that declares the user's types.
+        public static IEnumerable<object[]> NamespaceShadowedHandlers => new List<object[]>
         {
-            const string source = @"using Common.Lambda.Queue;
+            new object[] { "FromServices parameter", "public int Handle([FromServices] Processor processor) => 1;" },
+            new object[] { "FromBody parameter", "[HttpApi(LambdaHttpMethod.Post, \"/messages\")] public int Handle([FromBody] Message message) => 1;" },
+            new object[] { "Event parameter and return type", "public Result Handle(Message message) => new Result();" },
+            new object[] { "Generic Task return type", "public Task<Result> Handle(Message message) => Task.FromResult(new Result());" },
+            new object[] { "Generic event parameter type", "public Task Handle(List<Message> messages) => Task.CompletedTask;" },
+        };
+
+        [Theory]
+        [MemberData(nameof(NamespaceShadowedHandlers))]
+        public void GeneratedHandler_ResolvesTypesFromGlobalNamespaceWhenNestedNamespaceShadowsThem(string scenario, string handlerMethod)
+        {
+            var source = @"using System.Collections.Generic;
+using System.Threading.Tasks;
+using Common.Lambda.Queue;
 using Amazon.Lambda.Annotations;
+using Amazon.Lambda.Annotations.APIGateway;
 using Microsoft.Extensions.DependencyInjection;
 [assembly: Amazon.Lambda.Core.LambdaSerializer(typeof(Amazon.Lambda.Serialization.SystemTextJson.DefaultLambdaJsonSerializer))]
 
-namespace Common.Lambda.Queue { public class Processor { } }
+namespace Common.Lambda.Queue
+{
+    public class Processor { }
+    public class Message { }
+    public class Result { }
+}
 namespace Acme.Common { namespace Lambda { } }
 namespace Acme.EventDistributor.Trigger
 {
@@ -155,11 +175,12 @@ namespace Acme.EventDistributor.Trigger
     public class Handler
     {
         [LambdaFunction]
-        public int Handle([FromServices] Processor processor) => 1;
+        " + handlerMethod + @"
     }
 }";
 
-            CompileWithGenerator(source);
+            var assembly = CompileWithGenerator(source);
+            Assert.True(assembly.GetType("Acme.EventDistributor.Trigger.Handler_Handle_Generated") != null, scenario);
         }
 
         [Theory]
