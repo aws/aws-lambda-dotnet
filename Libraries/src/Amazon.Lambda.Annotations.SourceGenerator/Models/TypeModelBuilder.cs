@@ -103,7 +103,8 @@ namespace Amazon.Lambda.Annotations.SourceGenerator.Models
 
         private static bool RequiresGlobalQualifier(ImmutableArray<SymbolDisplayPart> parts, int rootIndex, INamespaceSymbol generatedNamespace)
         {
-            var rootName = parts[rootIndex].ToString();
+            // Use the symbol name rather than the display text, which may be an escaped identifier.
+            var rootName = parts[rootIndex].Symbol?.Name ?? parts[rootIndex].ToString();
 
             // The generator templates compare System and Amazon.Lambda type names as plain strings
             // (for example TypeFullNames.ILambdaContext or the Task<T> prefix) and emit several of them without
