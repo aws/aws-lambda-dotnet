@@ -12,7 +12,7 @@
     AWSSDK.DynamoDBv2 for the retry-attempt table) still declare those themselves.
   -->
   <ItemGroup>
-    <PackageReference Include="AWSSDK.Lambda" Version="4.0.13.1" />
+    <PackageReference Include="AWSSDK.Lambda" Version="4.1.4.1" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.0" />
   </ItemGroup>
 

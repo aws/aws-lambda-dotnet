@@ -23,16 +23,16 @@
 
   <ItemGroup>
     <PackageReference Include="Amazon.Lambda.SQSEvents" Version="3.0.0" />
-    <PackageReference Include="AWSSDK.Extensions.NETCore.Setup" Version="4.0.4.1" />
-    <PackageReference Include="AWSSDK.Lambda" Version="4.0.15.6" />
-    <PackageReference Include="AWSSDK.SQS" Version="4.0.2.32" />
-    <PackageReference Include="AWSSDK.DynamoDBv2" Version="4.0.18.5" />
-    <PackageReference Include="AWSSDK.DynamoDBStreams" Version="4.0.4.32" />
+    <PackageReference Include="AWSSDK.Extensions.NETCore.Setup" Version="4.1.0.4" />
+    <PackageReference Include="AWSSDK.Lambda" Version="4.1.4.1" />
+    <PackageReference Include="AWSSDK.SQS" Version="4.1.0.3" />
+    <PackageReference Include="AWSSDK.DynamoDBv2" Version="4.1.0.4" />
+    <PackageReference Include="AWSSDK.DynamoDBStreams" Version="4.1.1.2" />
     <PackageReference Include="Amazon.Lambda.DynamoDBEvents" Version="4.0.0" />
-    <PackageReference Include="AWSSDK.SecurityToken" Version="4.0.6.7" />
-    <PackageReference Include="AWSSDK.SSO" Version="4.0.2.31" />
-    <PackageReference Include="AWSSDK.SSOOIDC" Version="4.0.4" />
-    <PackageReference Include="AWSSDK.Signin" Version="4.0.0.27" />
+    <PackageReference Include="AWSSDK.SecurityToken" Version="4.1.3" />
+    <PackageReference Include="AWSSDK.SSO" Version="4.1.0.4" />
+    <PackageReference Include="AWSSDK.SSOOIDC" Version="4.1.0.4" />
+    <PackageReference Include="AWSSDK.Signin" Version="4.1.1.1" />
     <PackageReference Include="Spectre.Console" Version="0.49.1" />
     <PackageReference Include="Spectre.Console.Cli" Version="0.49.1" />
     <PackageReference Include="Amazon.Lambda.APIGatewayEvents" Version="3.0.0" />
