@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Threading.Tasks;
+using Amazon.Lambda.RuntimeSupport.Helpers;
 using Xunit;
 using static Amazon.Lambda.RuntimeSupport.Bootstrap.Constants;
 
 namespace Amazon.Lambda.RuntimeSupport.UnitTests;
 [Collection("RuntimeSupportStateCheck")]
-public class SnapstartTests 
+public class SnapstartTests : IDisposable
 {
     readonly TestHandler _testFunction;
     readonly TestInitializer _testInitializer;
@@ -77,5 +79,52 @@ public class SnapstartTests
             await bootstrap.RunAsync(_testFunction.CancellationSource.Token);
             Assert.True(_testRuntimeApiClient.ReportRestoreErrorAsyncCalled);
         }
+    }
+
+    [Fact]
+    public async Task VerifyTraceIdGeneratorIsSetBeforeAfterRestoreCallbacks()
+    {
+        Activity.TraceIdGenerator = null;
+        Func<ActivityTraceId> generatorSeenByHook = null;
+        using var bootstrap =
+            new LambdaBootstrap(_testFunction.BaseHandlerAsync, _testInitializer.InitializeTrueAsync, configuration: new LambdaBootstrapConfiguration(false, true));
+        bootstrap.Client = _testRuntimeApiClient;
+        Core.SnapshotRestore.RegisterAfterRestore(() =>
+        {
+            generatorSeenByHook = Activity.TraceIdGenerator;
+            return ValueTask.CompletedTask;
+        });
+        await bootstrap.RunAsync(_testFunction.CancellationSource.Token);
+
+        Assert.Equal((Func<ActivityTraceId>)SnapStartTraceIdGenerator.GenerateTraceId, generatorSeenByHook);
+    }
+
+    [Fact]
+    public async Task VerifyTraceIdGeneratorSetDuringInitIsNotReplaced()
+    {
+        Func<ActivityTraceId> customGenerator = ActivityTraceId.CreateRandom;
+        Activity.TraceIdGenerator = customGenerator;
+        using var bootstrap =
+            new LambdaBootstrap(_testFunction.BaseHandlerAsync, _testInitializer.InitializeTrueAsync, configuration: new LambdaBootstrapConfiguration(false, true));
+        bootstrap.Client = _testRuntimeApiClient;
+        await bootstrap.RunAsync(_testFunction.CancellationSource.Token);
+
+        Assert.Same(customGenerator, Activity.TraceIdGenerator);
+    }
+
+    [Fact]
+    public void VerifyGeneratedTraceIdsAreUnique()
+    {
+        var first = SnapStartTraceIdGenerator.GenerateTraceId();
+        var second = SnapStartTraceIdGenerator.GenerateTraceId();
+
+        Assert.NotEqual(default, first);
+        Assert.NotEqual(first, second);
+    }
+
+    public void Dispose()
+    {
+        // Activity.TraceIdGenerator is process wide, so reset it for the tests that follow.
+        Activity.TraceIdGenerator = null;
     }
 }
