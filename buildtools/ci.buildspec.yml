@@ -3,11 +3,11 @@ version: 0.2
 phases:
   install:
     runtime-versions:
-      dotnet: 8.x
+      dotnet: 10.x
     commands:
       # Find and delete the global.json files that were added by CodeBuild. This causes issues when multiple SDKs are installed.
       - find / -type f -name 'global.json' -delete
-      # The tests need .NET 3.1, 6, 8, 9 and 10. .NET6 is installed by default. .NET8 is added in the runtime-versions. .NET 3.1, 9 and 10 are installed manually.
+      # The tests need .NET 3.1, 6, 8, 9 and 10. .NET6 is installed by default. .NET 8 is on the build image. .NET 3.1, 9 and 10 are installed manually.
       - curl -sSL https://dot.net/v1/dotnet-install.sh | bash /dev/stdin --channel 3.1
       - curl -sSL https://dot.net/v1/dotnet-install.sh | bash /dev/stdin --channel 9.0
       - curl -sSL https://dot.net/v1/dotnet-install.sh | bash /dev/stdin --channel 10.0
