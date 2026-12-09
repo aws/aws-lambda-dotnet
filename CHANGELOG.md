@@ -1,3 +1,20 @@
+## Release 2026-12-09
+
+### Amazon.Lambda.TestTool (0.17.0)
+* Updated the AWS SDK for .NET dependencies to version 4.1
+### Amazon.Lambda.TestTool.BlazorTester (0.19.0)
+* Updated the AWS SDK for .NET dependencies to version 4.1
+### Amazon.Lambda.DurableExecution (2.3.0)
+* Updated the AWS SDK for .NET dependencies to version 4.1
+### Amazon.Lambda.DynamoDBEvents.SDK.Convertor (3.1.0)
+* Updated the AWS SDK for .NET dependencies to version 4.1
+### Amazon.Lambda.KinesisEvents (4.1.0)
+* Updated the AWS SDK for .NET dependencies to version 4.1
+### Amazon.Lambda.Templates (8.2.0)
+* Updated the AWS SDK for .NET package references in the blueprints to version 4.1
+### Amazon.Lambda.RuntimeSupport (2.3.3)
+* Set Activity.TraceIdGenerator to a cryptographically random generator after a SnapStart restore so restored execution environments don't repeat trace IDs. A generator set by the function during initialization is not replaced.
+
 ## Release 2026-12-04
 
 ### Amazon.Lambda.Logging.AspNetCore (5.1.1)
