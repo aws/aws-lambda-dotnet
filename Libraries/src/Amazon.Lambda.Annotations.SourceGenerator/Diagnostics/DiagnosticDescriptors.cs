@@ -330,5 +330,12 @@ namespace Amazon.Lambda.Annotations.SourceGenerator.Diagnostics
             category: "AWSLambdaCSharpGenerator",
             DiagnosticSeverity.Warning,
             isEnabledByDefault: true);
+
+        public static readonly DiagnosticDescriptor UnsupportedHeaderParameterType = new DiagnosticDescriptor(id: "AWSLambda0146",
+            title: "Unsupported Header Parameter Type",
+            messageFormat: "Unsupported header parameter '{0}' of type '{1}' encountered. Only primitive .NET types and their corresponding enumerable can be used as header parameters.",
+            category: "AWSLambdaCSharpGenerator",
+            DiagnosticSeverity.Error,
+            isEnabledByDefault: true);
     }
 }

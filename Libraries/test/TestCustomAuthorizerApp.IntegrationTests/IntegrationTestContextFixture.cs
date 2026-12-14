@@ -107,10 +107,21 @@ public class IntegrationTestContextFixture : IAsyncLifetime
     /// </summary>
     public Task<HttpResponseMessage> GetWithValidTokenAsync(string url)
     {
+        return GetWithTokenAsync(url, "valid-token");
+    }
+
+    /// <summary>
+    /// Sends a GET with the given bearer token, retrying on a transient 403 from API Gateway the same
+    /// way as <see cref="GetWithValidTokenAsync"/>. Use this for any token the authorizer allows, such as
+    /// "partial-context", where a 403 is never the expected result. If the authorizer really denies the
+    /// request, the retries time out and the last 403 is returned, so the test still fails.
+    /// </summary>
+    public Task<HttpResponseMessage> GetWithTokenAsync(string url, string token)
+    {
         return RetryHelper.SendWithRetryOnForbiddenAsync(HttpClient, () =>
         {
             var request = new HttpRequestMessage(HttpMethod.Get, url);
-            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", "valid-token");
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
             return request;
         });
     }

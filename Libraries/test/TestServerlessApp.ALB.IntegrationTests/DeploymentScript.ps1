@@ -84,7 +84,6 @@ try
         throw "Failed to create the following bucket: $identifier"
     }
 
-    dotnet restore
     Write-Host "Creating CloudFormation Stack $identifier, Architecture $arch"
     dotnet lambda deploy-serverless
     if (!$?)

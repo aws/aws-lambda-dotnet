@@ -29,6 +29,7 @@ namespace Amazon.Lambda.RuntimeSupport.UnitTests
     /// <see cref="LambdaBootstrapBuilder"/> is exposed on the per-invocation
     /// <see cref="ILambdaContext.Serializer"/> via <see cref="LambdaContext"/>.
     /// </summary>
+    [Collection("RuntimeSupportStateCheck")]
     public class LambdaContextSerializerTests
     {
         private static readonly JsonSerializer SharedSerializer = new JsonSerializer();
