@@ -19,8 +19,9 @@ function New-LambdaPSRuntimeDeployment {
         release note 'pwsh <release>', and moves the alias. When the alias already pointed at a version,
         it returns that version as PreviousRuntimeVersion, which Update-LMCRuntimeAlias
         -RuntimeVersion takes to roll the patch back. After a patch that changes the pwsh release,
-        the first cold start of a bound function can take about 15 seconds while Lambda loads the new
-        image, and the request still succeeds.
+        a cold start can exceed Lambda's 10-second init limit while Lambda loads the new image. Init
+        then re-runs in the invoke, and the request succeeds if the function's timeout and its caller's
+        timeout allow.
         Because an unchanged command picks up new pwsh releases, a pipeline that runs it on every commit
         also patches the alias's functions. Deploy to a test alias first (-RuntimeAlias test), then point
         the production alias at the same version with Update-LMCRuntimeAlias (New-LMCRuntimeAlias the
