@@ -1,0 +1,11 @@
+{
+  "Projects": [
+    {
+      "Name": "Amazon.Lambda.PowerShellHost",
+      "Type": "Patch",
+      "ChangelogMessages": [
+        "Update System.Net.Http.WinHttpHandler to 10.0.16 for .NET 10 to address GHSA-8965-ccpx-x224."
+      ]
+    }
+  ]
+}
