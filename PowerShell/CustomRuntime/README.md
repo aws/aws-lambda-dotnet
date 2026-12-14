@@ -182,8 +182,10 @@ Naming a version lists the runtime's versions and the repository's images, so th
 either choice; for example, to put x86_64 and arm64 runtimes on the same release, pass the arm64 one's
 `PowerShellVersion` as the x86_64 deploy's `-PowerShellVersion`.
 
-After a patch that changes the pwsh release, the first cold start of a bound function can take about
-15 seconds while Lambda loads the new image, and the request still succeeds.
+A cold start can exceed Lambda's 10-second init limit while Lambda loads a new image, such as after a
+patch that changes the pwsh release. Init then re-runs in the invoke, and the request succeeds if the
+function's timeout (`New-LambdaPSFunctionDeployment -Timeout`, 30 seconds by default) and its caller's
+timeout allow.
 
 Because an unchanged command picks up new pwsh releases, a pipeline that runs it on every commit also
 patches every function bound to the alias. Deploy to a test alias first, and move production to the
