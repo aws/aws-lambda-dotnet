@@ -1,3 +1,6 @@
+### AWS.ToolExtras.LambdaPSRuntime PowerShell Module (1.0.0)
+* Initial release. Scaffolds, builds, deploys and invokes PowerShell Lambda functions on a custom runtime, as a Layer, a self-contained .zip, a container image or a Lambda customer-managed runtime.
+
 ## Release 2026-12-09
 
 ### Amazon.Lambda.TestTool (0.17.0)
