@@ -1,3 +1,8 @@
+## Release 2026-12-15
+
+### Amazon.Lambda.PowerShellHost (4.1.2)
+* Update Microsoft.PowerShell.SDK to 7.6.11 for .NET 10, which brings System.Net.Http.WinHttpHandler 10.0.16 to address GHSA-8965-ccpx-x224.
+
 ### AWS.ToolExtras.LambdaPSRuntime PowerShell Module (1.0.0)
 * Initial release. Scaffolds, builds, deploys and invokes PowerShell Lambda functions on a custom runtime, as a Layer, a self-contained .zip, a container image or a Lambda customer-managed runtime.
 
