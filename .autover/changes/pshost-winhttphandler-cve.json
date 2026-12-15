@@ -1,0 +1,11 @@
+{
+  "Projects": [
+    {
+      "Name": "Amazon.Lambda.PowerShellHost",
+      "Type": "Patch",
+      "ChangelogMessages": [
+        "Update Microsoft.PowerShell.SDK to 7.6.11 for .NET 10, which brings System.Net.Http.WinHttpHandler 10.0.16 to address GHSA-8965-ccpx-x224."
+      ]
+    }
+  ]
+}
