@@ -44,7 +44,7 @@
     DefaultPatch  = @{
         '7.4' = '7.4.22'
         '7.5' = '7.5.13'
-        '7.6' = '7.6.9'
+        '7.6' = '7.6.11'
     }
 
     # SHA256 of the official PowerShell Linux release tarballs
@@ -89,6 +89,14 @@
         '7.6.9'  = @{
             x64   = '1da6d6d6035d651f20e70ddee7c4c15ac6ab8b9fb40ee92240d91263f28a884b'
             arm64 = '02eb9991af447c7e7fe881acde195961afd397c40b8eb1c2b3856b84ec2d85f2'
+        }
+        '7.6.10' = @{
+            x64   = 'e261cabc91c78a9afe8d1e5f24731ab0d38204735ab2ec94b0af55102652e10d'
+            arm64 = '439432cdecf4418413b9a8f547e3ab4d9b40e8e4258913ec3d15fc92c67a9235'
+        }
+        '7.6.11' = @{
+            x64   = '8c0150127a24e1d2058b725d205fde9c64217934f9ff7bb1b5e14ccc68a2d798'
+            arm64 = '92e565d57588b625d3f086b94101bc5b1250cc22d07f50b02b1f7313fee7ebb0'
         }
     }
 }
