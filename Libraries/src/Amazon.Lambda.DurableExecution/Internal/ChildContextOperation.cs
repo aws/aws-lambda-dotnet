@@ -137,7 +137,10 @@ internal sealed class ChildContextOperation<T> : DurableOperation<T>
                     return ExecuteFuncNoCheckpoint(cancellationToken);
                 }
                 // Side-effecting code runs at most once: replay returns the
-                // cached result without invoking the user func.
+                // cached result without invoking the user func. The payload is
+                // exposed as on a fresh success, so a parent that completes in a
+                // later invocation than this child still inlines the child's result.
+                SerializedResultPayload = existing.ContextDetails?.Result;
                 return Task.FromResult(DeserializeResult(existing.ContextDetails?.Result));
 
             case OperationStatuses.Failed:

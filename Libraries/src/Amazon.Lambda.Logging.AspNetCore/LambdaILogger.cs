@@ -1,10 +1,19 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace Microsoft.Extensions.Logging
 {
     internal class LambdaILogger : ILogger
     {
+        private const string ORIGINAL_FORMAT_KEY = "{OriginalFormat}";
+        private const int MESSAGE_TEMPLATE_PARSE_CACHE_MAXSIZE = 1024;
+
+        private static readonly ConcurrentDictionary<string, IReadOnlyList<string>> MESSAGE_TEMPLATE_PARSE_CACHE =
+            new ConcurrentDictionary<string, IReadOnlyList<string>>();
+        private static readonly char[] PROPERTY_NAME_DELIMITERS = { ',', ':' };
+
         /// <summary>
         /// The set of JSON property names written unconditionally by the Lambda RuntimeSupport JSON log formatter
         /// (Amazon.Lambda.RuntimeSupport.Helpers.Logging.JsonLogMessageFormatter). Scope values are never allowed to
@@ -75,22 +84,28 @@ namespace Microsoft.Extensions.Logging
             if (IsLambdaJsonFormatEnabled && state is IEnumerable<KeyValuePair<string, object>> structure)
             {
                 string messageTemplate = null;
-                var parameters = new List<object>();
+                var properties = new List<KeyValuePair<string, object>>();
                 foreach (var property in structure)
                 {
-                    if (property is { Key: "{OriginalFormat}", Value: string value })
+                    if (property is { Key: ORIGINAL_FORMAT_KEY, Value: string value })
                     {
                         messageTemplate = value;
                     }
                     else
                     {
-                        parameters.Add(property.Value);
+                        properties.Add(property);
                     }
                 }
 
+                List<object> parameters;
                 if (messageTemplate == null)
                 {
                     messageTemplate = formatter.Invoke(state, exception);
+                    parameters = GetPropertyValues(properties);
+                }
+                else
+                {
+                    parameters = OrderParametersByMessageTemplate(messageTemplate, properties);
                 }
 
                 // Append structured scope key/value pairs to the template and parameters so they
@@ -258,67 +273,275 @@ namespace Microsoft.Extensions.Logging
         /// <returns>The set of property names already used by the message template.</returns>
         private static HashSet<string> ExtractTemplatePropertyNames(string messageTemplate, out int propertyCount)
         {
+            var tokens = ParseTemplateTokens(messageTemplate);
+            propertyCount = tokens.Count;
+
             var names = new HashSet<string>(StringComparer.Ordinal);
-            propertyCount = 0;
-
-            if (string.IsNullOrEmpty(messageTemplate))
+            foreach (var token in tokens)
             {
-                return names;
-            }
-
-            var inParameter = false;
-            var possibleParameterOpen = false;
-            int paramStartIdx = -1;
-
-            for (int i = 0, l = messageTemplate.Length; i < l; i++)
-            {
-                var c = messageTemplate[i];
-                if (c == '{')
-                {
-                    if (!inParameter && !possibleParameterOpen)
-                    {
-                        possibleParameterOpen = true;
-                    }
-                    else if (possibleParameterOpen)
-                    {
-                        // escaped "{{"
-                        possibleParameterOpen = false;
-                    }
-                }
-                else if (c == '}')
-                {
-                    if (inParameter || possibleParameterOpen)
-                    {
-                        if (paramStartIdx != -1)
-                        {
-                            var token = messageTemplate.Substring(paramStartIdx, i - paramStartIdx);
-                            if (token.Length > 0 && token[0] == '@')
-                            {
-                                token = token.Substring(1);
-                            }
-                            var colonIdx = token.IndexOf(':');
-                            if (colonIdx >= 0)
-                            {
-                                token = token.Substring(0, colonIdx);
-                            }
-                            names.Add(token.Trim());
-                            propertyCount++;
-                        }
-
-                        inParameter = false;
-                        possibleParameterOpen = false;
-                        paramStartIdx = -1;
-                    }
-                }
-                else if (possibleParameterOpen)
-                {
-                    paramStartIdx = i;
-                    possibleParameterOpen = false;
-                    inParameter = true;
-                }
+                names.Add(GetRuntimeSupportPropertyName(token));
             }
 
             return names;
+        }
+
+        /// <summary>
+        /// Returns the state values in the order the JSON formatter needs them. The RuntimeSupport JSON formatter
+        /// pairs template placeholders with arguments by position, but nothing guarantees a state enumerates its
+        /// values in template order. ASP.NET Core's "Request starting" log is one that doesn't. When every
+        /// placeholder name is found in the state, the values are reordered to follow the template. Otherwise
+        /// the state order is kept, which still binds correctly for custom states whose keys don't match the
+        /// placeholder names but whose values are already in template order.
+        /// </summary>
+        private static List<object> OrderParametersByMessageTemplate(
+            string messageTemplate,
+            IReadOnlyList<KeyValuePair<string, object>> properties)
+        {
+            var tokens = ParseTemplateTokens(messageTemplate);
+
+            // Positional templates such as "{1} before {0}" are bound by number rather than position,
+            // so the state order must be kept for them.
+            if (tokens.Count == 0 || IsPositionalTemplate(tokens) || MatchesTemplateOrder(tokens, properties))
+            {
+                return GetPropertyValues(properties);
+            }
+
+            // Index the state positions for each key. A key can appear more than once in a custom state.
+            var indexesByKey = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+            for (var i = 0; i < properties.Count; i++)
+            {
+                var key = properties[i].Key;
+                if (key == null)
+                {
+                    continue;
+                }
+
+                if (!indexesByKey.TryGetValue(key, out var indexes))
+                {
+                    indexes = new List<int>();
+                    indexesByKey.Add(key, indexes);
+                }
+
+                indexes.Add(i);
+            }
+
+            var ordered = new List<object>(properties.Count);
+            var consumed = new bool[properties.Count];
+            var occurrences = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var token in tokens)
+            {
+                if (!TryGetStateIndexes(indexesByKey, GetStateKey(token), out var indexes, out var matchedKey))
+                {
+                    return GetPropertyValues(properties);
+                }
+
+                // A repeated placeholder takes the key's values in order and reuses the last one when the state
+                // has fewer values than the template has occurrences.
+                occurrences.TryGetValue(matchedKey, out var occurrence);
+                occurrences[matchedKey] = occurrence + 1;
+                var index = indexes[Math.Min(occurrence, indexes.Count - 1)];
+
+                consumed[index] = true;
+                ordered.Add(properties[index].Value);
+            }
+
+            // Keep any state values the template doesn't use after the placeholder values, as the state order
+            // path does. The JSON formatter ignores them.
+            for (var i = 0; i < properties.Count; i++)
+            {
+                if (!consumed[i])
+                {
+                    ordered.Add(properties[i].Value);
+                }
+            }
+
+            return ordered;
+        }
+
+        /// <summary>
+        /// True when the state keys already follow the template's placeholders one for one, which is the normal
+        /// case for states created by Microsoft.Extensions.Logging. Lets the common case skip reordering.
+        /// </summary>
+        private static bool MatchesTemplateOrder(
+            IReadOnlyList<string> tokens,
+            IReadOnlyList<KeyValuePair<string, object>> properties)
+        {
+            if (tokens.Count != properties.Count)
+            {
+                return false;
+            }
+
+            for (var i = 0; i < tokens.Count; i++)
+            {
+                var key = GetStateKey(tokens[i]);
+                var stateKey = properties[i].Key;
+                if (!string.Equals(stateKey, key, StringComparison.Ordinal) &&
+                    !(HasDirectivePrefix(key) && string.Equals(stateKey, key.Substring(1), StringComparison.Ordinal)))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Looks up the state positions for a placeholder's key. A key with a leading "@" or "$" directive also
+        /// matches a state key without it, since custom states may name the value without the directive.
+        /// </summary>
+        private static bool TryGetStateIndexes(
+            Dictionary<string, List<int>> indexesByKey,
+            string key,
+            out List<int> indexes,
+            out string matchedKey)
+        {
+            if (indexesByKey.TryGetValue(key, out indexes))
+            {
+                matchedKey = key;
+                return true;
+            }
+
+            if (HasDirectivePrefix(key) && indexesByKey.TryGetValue(key.Substring(1), out indexes))
+            {
+                matchedKey = key.Substring(1);
+                return true;
+            }
+
+            matchedKey = null;
+            return false;
+        }
+
+        private static List<object> GetPropertyValues(IReadOnlyList<KeyValuePair<string, object>> properties)
+        {
+            var values = new List<object>(properties.Count);
+            foreach (var property in properties)
+            {
+                values.Add(property.Value);
+            }
+
+            return values;
+        }
+
+        /// <summary>
+        /// Parses the placeholders of a message template, in order, returning the text between each pair of
+        /// braces (e.g. "@Payload:j" for "{@Payload:j}"). Uses the same rules as the RuntimeSupport parser
+        /// (Amazon.Lambda.RuntimeSupport.Helpers.Logging.AbstractLogMessageFormatter.ParseProperties), so the
+        /// placeholders found here are the ones the JSON formatter binds arguments to by position. Results are
+        /// cached per template, up to a fixed number of templates.
+        /// </summary>
+        private static IReadOnlyList<string> ParseTemplateTokens(string messageTemplate)
+        {
+            if (string.IsNullOrEmpty(messageTemplate))
+            {
+                return Array.Empty<string>();
+            }
+
+            if (MESSAGE_TEMPLATE_PARSE_CACHE.TryGetValue(messageTemplate, out var cachedTokens))
+            {
+                return cachedTokens;
+            }
+
+            var tokens = new List<string>();
+            var parserState = LogFormatParserState.InMessage;
+            var tokenStartIndex = -1;
+
+            for (var i = 0; i < messageTemplate.Length; i++)
+            {
+                switch (messageTemplate[i])
+                {
+                    case '{':
+                        if (parserState == LogFormatParserState.InMessage)
+                        {
+                            parserState = LogFormatParserState.PossiblePropertyOpen;
+                        }
+                        else if (parserState == LogFormatParserState.PossiblePropertyOpen)
+                        {
+                            // Escaped "{{" is message text, not a property.
+                            parserState = LogFormatParserState.InMessage;
+                        }
+                        break;
+                    case '}':
+                        if (parserState != LogFormatParserState.InMessage)
+                        {
+                            if (tokenStartIndex >= 0)
+                            {
+                                tokens.Add(messageTemplate.Substring(tokenStartIndex, i - tokenStartIndex));
+                            }
+
+                            parserState = LogFormatParserState.InMessage;
+                            tokenStartIndex = -1;
+                        }
+                        break;
+                    default:
+                        if (parserState == LogFormatParserState.PossiblePropertyOpen)
+                        {
+                            tokenStartIndex = i;
+                            parserState = LogFormatParserState.InProperty;
+                        }
+                        break;
+                }
+            }
+
+            var parsedTokens = tokens.AsReadOnly();
+            if (MESSAGE_TEMPLATE_PARSE_CACHE.Count < MESSAGE_TEMPLATE_PARSE_CACHE_MAXSIZE)
+            {
+                MESSAGE_TEMPLATE_PARSE_CACHE.TryAdd(messageTemplate, parsedTokens);
+            }
+
+            return parsedTokens;
+        }
+
+        /// <summary>
+        /// The property name RuntimeSupport's MessageProperty gives a placeholder: a leading "@" directive is
+        /// removed and the name ends at the first ":" format delimiter.
+        /// </summary>
+        private static string GetRuntimeSupportPropertyName(string token)
+        {
+            if (token[0] == '@')
+            {
+                token = token.Substring(1);
+            }
+
+            var formatIndex = token.IndexOf(':');
+            return (formatIndex >= 0 ? token.Substring(0, formatIndex) : token).Trim();
+        }
+
+        /// <summary>
+        /// The state key Microsoft.Extensions.Logging uses for a placeholder: the text before any "," alignment
+        /// or ":" format suffix. A leading "@" or "$" directive is kept, since that is part of the key MEL creates.
+        /// </summary>
+        private static string GetStateKey(string token)
+        {
+            var delimiterIndex = token.IndexOfAny(PROPERTY_NAME_DELIMITERS);
+            return (delimiterIndex >= 0 ? token.Substring(0, delimiterIndex) : token).Trim();
+        }
+
+        private static bool HasDirectivePrefix(string key)
+        {
+            return key.Length > 1 && (key[0] == '@' || key[0] == '$');
+        }
+
+        /// <summary>
+        /// True for templates RuntimeSupport treats as positional: every placeholder is a number and together they
+        /// cover 0 through n-1, such as "{1} before {0}". RuntimeSupport binds these by number, not position.
+        /// </summary>
+        private static bool IsPositionalTemplate(IReadOnlyList<string> tokens)
+        {
+            var positions = new HashSet<int>();
+            var maxPosition = -1;
+            foreach (var token in tokens)
+            {
+                if (!int.TryParse(GetRuntimeSupportPropertyName(token), NumberStyles.Integer, CultureInfo.InvariantCulture, out var position) ||
+                    position < 0)
+                {
+                    return false;
+                }
+
+                positions.Add(position);
+                maxPosition = Math.Max(maxPosition, position);
+            }
+
+            return positions.Count == maxPosition + 1;
         }
 
         private static Amazon.Lambda.Core.LogLevel ConvertLogLevel(LogLevel logLevel)
@@ -368,6 +591,13 @@ namespace Microsoft.Extensions.Logging
             {
                 return string.Equals(Environment.GetEnvironmentVariable("AWS_LAMBDA_LOG_FORMAT"), "JSON", StringComparison.InvariantCultureIgnoreCase);
             }
+        }
+
+        private enum LogFormatParserState : byte
+        {
+            InMessage,
+            PossiblePropertyOpen,
+            InProperty
         }
 
         // Private classes	       

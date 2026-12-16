@@ -24,6 +24,7 @@ namespace Amazon.Lambda.RuntimeSupport.UnitTests
     /// Without both changes, blocking handlers (Thread.Sleep, .Result, .Wait()) exhaust the
     /// ThreadPool, preventing polling tasks from cycling back to /next.
     /// </summary>
+    [Collection("RuntimeSupportStateCheck")]
     public class LambdaBootstrapMultiConcurrencyThreadPoolStarvationTests
     {
         private readonly JsonSerializer _serializer = new JsonSerializer();

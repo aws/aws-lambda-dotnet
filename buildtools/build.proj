@@ -25,6 +25,18 @@
         </ItemGroup>
         <Copy SourceFiles="@(AWSLambdaPSCoreModuleFiles)" DestinationFolder="../Deployment/PowerShell/AWSLambdaPSCore/%(RecursiveDir)" />
     </Target>
+    <!-- Stages into its own folder: the release pipeline publishes every module folder under its working directory. -->
+    <Target Name="copy-lambdapsruntime-module">
+        <!-- Library first: the no-Docker image build loads lib/AWS.OCI.Builder.dll, which Package stages with the module. -->
+        <Exec Command="pwsh -NoProfile -NonInteractive -File ../PowerShell/CustomRuntime/build.ps1 -Task Library" WorkingDirectory="$(MSBuildThisFileDirectory)" />
+        <Exec Command="pwsh -NoProfile -NonInteractive -File ../PowerShell/CustomRuntime/build.ps1 -Task Package" WorkingDirectory="$(MSBuildThisFileDirectory)" />
+    </Target>
+    <!-- build.ps1 -Task All runs the unit, component and contract tests and the analyzer; it makes no AWS calls.
+         Each AWS.Tools module requires its exact AWS.Tools.Common, and a release publishes them minutes apart. -->
+    <Target Name="lambdapsruntime-tests">
+        <Exec Condition="$(Cicd)" Command="pwsh -NoProfile -NonInteractive -Command '$ErrorActionPreference = &quot;Stop&quot;; Install-PSResource -Name Pester -Version 5.7.1 -Repository PSGallery -TrustRepository; Install-PSResource -Name PSScriptAnalyzer -Version 1.25.0 -Repository PSGallery -TrustRepository; $version = (Find-PSResource -Name AWS.Tools.Lambda -Repository PSGallery).Version.ToString(); Install-PSResource -Name AWS.Tools.Lambda, AWS.Tools.LambdaCore, AWS.Tools.ECR, AWS.Tools.SecurityToken -Version $version -Repository PSGallery -TrustRepository'" />
+        <Exec Command="pwsh -NoProfile -NonInteractive -File ../PowerShell/CustomRuntime/build.ps1 -Task All" WorkingDirectory="$(MSBuildThisFileDirectory)" />
+    </Target>
     <ItemGroup>
         <LibraryName Include="..\Libraries\src\**\*.csproj"/>
     </ItemGroup>
@@ -227,9 +239,25 @@
              projects share no state and are run concurrently to cut the integ-test wall-clock time.
              The helper script discovers projects by convention (*.IntegrationTests.csproj) so new
              projects are picked up automatically, and exits non-zero if any project fails. -->
-        <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildThisFileDirectory)run-integ-tests-parallel.ps1&quot; -Configuration $(Configuration)"/>
+        <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildThisFileDirectory)run-integ-tests-parallel.ps1&quot; -Configuration $(Configuration)" IgnoreStandardErrorWarningFormat="true"/>
     </Target>
-    <Target Name="create-nuget-packages-cicd" DependsOnTargets="build-project-packages">
-        <Exec Command="$(PackCommand)" WorkingDirectory="..\Libraries\src\%(LibraryName.FileName)"/>
+    <!-- Builds and packs every library in one MSBuild session (this file re-invoked with -restore -m)
+         instead of one "dotnet msbuild" and one "dotnet pack" process per library. Each shared project
+         reference is then built once and independent libraries build in parallel. Used by the test
+         targets only; the release build keeps using build-project-packages. -->
+    <Target Name="create-nuget-packages-cicd">
+        <Exec Command="dotnet msbuild &quot;$(MSBuildThisFileFullPath)&quot; -restore -m -t:build-libraries -t:pack-libraries /p:Configuration=$(Configuration) /p:AssemblyOriginatorKeyFile=$(AssemblyOriginatorKeyFile) /p:SignAssembly=$(SignAssembly)"/>
+    </Target>
+    <!-- Run by the -restore switch above. Restores run one at a time because the libraries share
+         project references, and concurrent restores of the same project race on its obj folder. -->
+    <Target Name="Restore">
+        <MSBuild Projects="@(LibraryName)" Targets="Restore" BuildInParallel="false"/>
+    </Target>
+    <Target Name="build-libraries">
+        <MSBuild Projects="@(LibraryName)" Targets="Build" BuildInParallel="true"/>
+    </Target>
+    <!-- Equivalent of running $(PackCommand) in each library folder. -->
+    <Target Name="pack-libraries">
+        <MSBuild Projects="@(LibraryName)" Targets="Pack" BuildInParallel="true" Properties="NoBuild=true;_IsPacking=true;PackageOutputPath=$(MSBuildThisFileDirectory)/../Deployment/nuget-packages"/>
     </Target>
 </Project>

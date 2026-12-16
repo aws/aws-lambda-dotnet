@@ -34,6 +34,15 @@ namespace Amazon.Lambda.RuntimeSupport.Helpers
                 await client.ReportInitializationErrorAsync(ex, Constants.LAMBDA_ERROR_TYPE_BEFORE_SNAPSHOT);
                 return false;
             }
+
+            // The snapshot copied Activity's in-memory trace ID generator state, so restored environments would
+            // repeat trace IDs. Switch to a generator backed by OS randomness before the function's after restore
+            // hooks run, so a hook can still replace it. A generator the function set during init is left as is.
+            if (SnapStartTraceIdGenerator.TrySetTraceIdGenerator())
+            {
+                logger.LogDebug("Set Activity.TraceIdGenerator to a SnapStart safe trace ID generator.");
+            }
+
             try
             {
                 await ((SnapshotRestore.Registry.RestoreHooksRegistry)restoreHooksRegistry).InvokeAfterRestoreCallbacks();

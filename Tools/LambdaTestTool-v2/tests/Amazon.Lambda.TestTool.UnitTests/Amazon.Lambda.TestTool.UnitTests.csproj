@@ -14,9 +14,9 @@
   <ItemGroup>
     <PackageReference Include="Amazon.Lambda.RuntimeSupport" Version="2.1.0" />
     <PackageReference Include="Amazon.Lambda.Serialization.SystemTextJson" Version="3.0.0" />
-    <PackageReference Include="AWSSDK.Lambda" Version="4.0.15.6" />
-    <PackageReference Include="AWSSDK.DynamoDBv2" Version="4.0.18.5" />
-    <PackageReference Include="AWSSDK.DynamoDBStreams" Version="4.0.4.32" />
+    <PackageReference Include="AWSSDK.Lambda" Version="4.1.4.1" />
+    <PackageReference Include="AWSSDK.DynamoDBv2" Version="4.1.0.4" />
+    <PackageReference Include="AWSSDK.DynamoDBStreams" Version="4.1.1.2" />
     <PackageReference Include="Amazon.Lambda.DynamoDBEvents" Version="4.0.0" />
     <PackageReference Include="coverlet.collector" Version="10.0.1">
       <PrivateAssets>all</PrivateAssets>

@@ -7,10 +7,10 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <PackageReference Include="AWSSDK.CloudFormation" Version="4.0.8.19" />
-        <PackageReference Include="AWSSDK.CloudWatchLogs" Version="4.0.20" />
-        <PackageReference Include="AWSSDK.Lambda" Version="4.0.14.1" />
-        <PackageReference Include="AWSSDK.S3" Version="4.0.21.2" />
+        <PackageReference Include="AWSSDK.CloudFormation" Version="4.1.4.1" />
+        <PackageReference Include="AWSSDK.CloudWatchLogs" Version="4.1.0.3" />
+        <PackageReference Include="AWSSDK.Lambda" Version="4.1.4.1" />
+        <PackageReference Include="AWSSDK.S3" Version="4.1.4" />
     </ItemGroup>
 
 </Project>

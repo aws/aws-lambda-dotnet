@@ -19,7 +19,7 @@ namespace Amazon.Lambda.RuntimeSupport.UnitTests
     // structured-logging callback target. That is the same static state the StructuredLogging collection guards, so this
     // class must run serially with those tests to avoid overwriting each other's callback registration. See
     // https://github.com/aws/aws-lambda-dotnet/issues/2350.
-    [Collection("StructuredLogging")]
+    [Collection("RuntimeSupportStateCheck")]
     public class LambdaBootstrapMultiConcurrencyTests
     {
         JsonSerializer _serializer = new JsonSerializer();

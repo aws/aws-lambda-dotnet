@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
+using IntegrationTests.Helpers;
 using Xunit;
 using Xunit.Extensions.AssemblyFixture;
 
@@ -20,7 +21,8 @@ namespace TestServerlessApp.IntegrationTests
         [Fact]
         public async Task Add_FromQuery_ReturnsIntAsString()
         {
-            var response = await _fixture.HttpClient.GetAsync($"{_fixture.RestApiUrlPrefix}/SimpleCalculator/Add?x=2&y=4");
+            var response = await RetryHelper.SendWithRetryOnForbiddenAsync(_fixture.HttpClient,
+                () => new HttpRequestMessage(HttpMethod.Get, $"{_fixture.RestApiUrlPrefix}/SimpleCalculator/Add?x=2&y=4"));
             response.EnsureSuccessStatusCode();
             Assert.Equal("6", await response.Content.ReadAsStringAsync());
         }
@@ -28,13 +30,13 @@ namespace TestServerlessApp.IntegrationTests
         [Fact]
         public async Task Subtract_FromHeader_ReturnsIntAsString()
         {
-            var httpRequestMessage = new HttpRequestMessage
-            {
-                Method = HttpMethod.Get,
-                RequestUri = new Uri($"{_fixture.RestApiUrlPrefix}/SimpleCalculator/Subtract"),
-                Headers = {{ "x", "10" }, {"y", "2"}}
-            };
-            var response = await _fixture.HttpClient.SendAsync(httpRequestMessage);
+            var response = await RetryHelper.SendWithRetryOnForbiddenAsync(_fixture.HttpClient,
+                () => new HttpRequestMessage
+                {
+                    Method = HttpMethod.Get,
+                    RequestUri = new Uri($"{_fixture.RestApiUrlPrefix}/SimpleCalculator/Subtract"),
+                    Headers = {{ "x", "10" }, {"y", "2"}}
+                });
             response.EnsureSuccessStatusCode();
             Assert.Equal("8", await response.Content.ReadAsStringAsync());
         }
@@ -42,7 +44,8 @@ namespace TestServerlessApp.IntegrationTests
         [Fact]
         public async Task Multiply_FromPath_ReturnsIntAsString()
         {
-            var response = await _fixture.HttpClient.GetAsync($"{_fixture.RestApiUrlPrefix}/SimpleCalculator/Multiply/2/10");
+            var response = await RetryHelper.SendWithRetryOnForbiddenAsync(_fixture.HttpClient,
+                () => new HttpRequestMessage(HttpMethod.Get, $"{_fixture.RestApiUrlPrefix}/SimpleCalculator/Multiply/2/10"));
             response.EnsureSuccessStatusCode();
             Assert.Equal("20", await response.Content.ReadAsStringAsync());
         }
@@ -50,7 +53,8 @@ namespace TestServerlessApp.IntegrationTests
         [Fact]
         public async Task DivideAsync_FromPath_ReturnsIntAsString()
         {
-            var response = await _fixture.HttpClient.GetAsync($"{_fixture.RestApiUrlPrefix}/SimpleCalculator/DivideAsync/50/5");
+            var response = await RetryHelper.SendWithRetryOnForbiddenAsync(_fixture.HttpClient,
+                () => new HttpRequestMessage(HttpMethod.Get, $"{_fixture.RestApiUrlPrefix}/SimpleCalculator/DivideAsync/50/5"));
             response.EnsureSuccessStatusCode();
             Assert.Equal("10", await response.Content.ReadAsStringAsync());
         }

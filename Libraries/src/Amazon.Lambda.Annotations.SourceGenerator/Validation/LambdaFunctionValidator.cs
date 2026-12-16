@@ -352,6 +352,15 @@ namespace Amazon.Lambda.Annotations.SourceGenerator.Validation
                         }
                     }
 
+                    // Validate [FromHeader] parameter types - only primitive types allowed
+                    if (parameter.Attributes.Any(att => att.Type.FullName == TypeFullNames.FromHeaderAttribute))
+                    {
+                        if (!parameter.Type.IsPrimitiveType() && !parameter.Type.IsPrimitiveEnumerableType())
+                        {
+                            diagnostics.Add(Diagnostic.Create(DiagnosticDescriptors.UnsupportedHeaderParameterType, methodLocation, parameter.Name, parameter.Type.FullName));
+                        }
+                    }
+
                     // Validate attribute names for FromQuery, FromRoute, and FromHeader
                     foreach (var att in parameter.Attributes)
                     {
@@ -399,6 +408,15 @@ namespace Amazon.Lambda.Annotations.SourceGenerator.Validation
                     if (!parameter.Type.IsPrimitiveType() && !parameter.Type.IsPrimitiveEnumerableType())
                     {
                         diagnostics.Add(Diagnostic.Create(DiagnosticDescriptors.UnsupportedMethodParameterType, methodLocation, parameter.Name, parameter.Type.FullName));
+                    }
+                }
+
+                // Validate [FromHeader] parameter types - only primitive types allowed
+                if (parameter.Attributes.Any(att => att.Type.FullName == TypeFullNames.FromHeaderAttribute))
+                {
+                    if (!parameter.Type.IsPrimitiveType() && !parameter.Type.IsPrimitiveEnumerableType())
+                    {
+                        diagnostics.Add(Diagnostic.Create(DiagnosticDescriptors.UnsupportedHeaderParameterType, methodLocation, parameter.Name, parameter.Type.FullName));
                     }
                 }
 
@@ -509,6 +527,15 @@ namespace Amazon.Lambda.Annotations.SourceGenerator.Validation
                     if (!parameter.Type.IsPrimitiveType() && !parameter.Type.IsPrimitiveEnumerableType())
                     {
                         diagnostics.Add(Diagnostic.Create(DiagnosticDescriptors.UnsupportedMethodParameterType, methodLocation, parameter.Name, parameter.Type.FullName));
+                    }
+                }
+
+                // Validate [FromHeader] parameter types - only primitive types allowed
+                if (parameter.Attributes.Any(att => att.Type.FullName == TypeFullNames.ALBFromHeaderAttribute))
+                {
+                    if (!parameter.Type.IsPrimitiveType() && !parameter.Type.IsPrimitiveEnumerableType())
+                    {
+                        diagnostics.Add(Diagnostic.Create(DiagnosticDescriptors.UnsupportedHeaderParameterType, methodLocation, parameter.Name, parameter.Type.FullName));
                     }
                 }
 

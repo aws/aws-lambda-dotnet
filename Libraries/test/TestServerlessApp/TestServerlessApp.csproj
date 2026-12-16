@@ -15,6 +15,7 @@
     <Content Include="Generated\**" />
   </ItemGroup>
   <ItemGroup>
+    <None Remove="ComplexHeaderParameter.cs.error" />
     <None Remove="ComplexQueryParameter.cs.error" />
     <None Remove="CustomizeResponseWithErrors.cs.error" />
     <None Remove="InvalidParameterAttributeNames.cs.error" />

@@ -242,7 +242,7 @@ public class Startup
 ```
 
 The method must take exactly one `IServiceCollection` parameter and return `IServiceProvider` or a
-type implementing it. Otherwise the generator reports an error (AWSLambda0146). When using the
+type implementing it. Otherwise the generator reports an error (AWSLambda0147). When using the
 `ConfigureHostBuilder` path above there is no need for this method — configure the container on the
 host builder with `ConfigureContainer` or `UseServiceProviderFactory` instead, and the generated
 code uses `host.Services`.

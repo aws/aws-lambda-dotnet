@@ -1060,6 +1060,30 @@ public class IncrementalParallelOperationTests
         Assert.Empty(recorder.Flushed); // terminal parent → no re-checkpoint
     }
 
+    [Fact]
+    public async Task ParentSummary_IncludesResultOfBranchCompletedInEarlierInvocation()
+    {
+        var parentOpId = IdAt(1);
+        var (context, recorder, _, _) = CreateContext(new InitialExecutionState
+        {
+            Operations = new List<Operation>
+            {
+                new() { Id = parentOpId, Type = OperationTypes.Context, Status = OperationStatuses.Started },
+                new() { Id = ChildIdAt(parentOpId, 1), Type = OperationTypes.Context, Status = OperationStatuses.Succeeded,
+                        Name = "a", ContextDetails = new ContextDetails { Result = "1" } }
+            }
+        });
+
+        await using (var parallel = context.CreateParallel())
+        {
+            Assert.Equal(1, await parallel.Branch("a", (_, _) => Task.FromResult(-1)));
+        }
+        await recorder.Batcher.DrainAsync();
+
+        var parentSucceed = Assert.Single(recorder.Flushed, o => o.Id == parentOpId && o.Action == "SUCCEED");
+        Assert.Equal("1", BatchSummaryCodec.ParseSummary(parentSucceed.Payload)!.Units[0].Result);
+    }
+
     /// <summary>
     /// A serializer whose context-aware (durable) Serialize always throws, used to prove a
     /// serialization failure fails the branch terminally instead of completing the handle.

@@ -331,7 +331,14 @@ namespace Amazon.Lambda.Annotations.SourceGenerator.Diagnostics
             DiagnosticSeverity.Warning,
             isEnabledByDefault: true);
 
-        public static readonly DiagnosticDescriptor InvalidBuildServiceProviderMethod = new DiagnosticDescriptor(id: "AWSLambda0146",
+        public static readonly DiagnosticDescriptor UnsupportedHeaderParameterType = new DiagnosticDescriptor(id: "AWSLambda0146",
+            title: "Unsupported Header Parameter Type",
+            messageFormat: "Unsupported header parameter '{0}' of type '{1}' encountered. Only primitive .NET types and their corresponding enumerable can be used as header parameters.",
+            category: "AWSLambdaCSharpGenerator",
+            DiagnosticSeverity.Error,
+            isEnabledByDefault: true);
+
+        public static readonly DiagnosticDescriptor InvalidBuildServiceProviderMethod = new DiagnosticDescriptor(id: "AWSLambda0147",
             title: "Invalid BuildServiceProvider method",
             messageFormat: "The BuildServiceProvider method on the Startup class must take a single IServiceCollection parameter and return IServiceProvider or a type implementing it: {0}",
             category: "AWSLambdaCSharpGenerator",

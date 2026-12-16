@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.IO;
 using Xunit;
 
 using Amazon.Lambda.TestTool.Runtime;
@@ -145,20 +144,6 @@ namespace Amazon.Lambda.TestTool.Tests
             Assert.False(response.IsSuccess);
             Assert.NotNull(response.Error);
         }
-
-#if NETCORE_3_1
-        [Fact]
-        public async Task CallValuesControllerInAspNetCoreApp()
-        {
-            var payload = File.ReadAllText("call-valuescontroller-request.txt");
-            var response = await ExecuteFunctionAsync("AspNetCoreAPIExample",
-                "AspNetCoreAPIExample::AspNetCoreAPIExample.LambdaEntryPoint::FunctionHandlerAsync",
-                payload);
-
-            Assert.True(response.IsSuccess);
-            Assert.Contains("value1", response.Response);
-        }
-#endif
 
         private async Task<ExecutionResponse> ExecuteFunctionAsync(string handler, string payload)
         {

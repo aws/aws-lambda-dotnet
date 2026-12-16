@@ -69,15 +69,11 @@ public class NonStringAuthorizerTests : IAssemblyFixture<IntegrationTestContextF
     [Fact]
     public async Task NonStringUserInfo_WithMissingAuthorizerContextKey_ReturnsUnauthorized()
     {
-        // Arrange - use partial-context token that authorizes but omits expected context keys
-        var request = new HttpRequestMessage(HttpMethod.Get, $"{_fixture.HttpApiUrl}/api/nonstring-user-info");
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "partial-context");
-
-        // Act
-        var response = await _fixture.HttpClient.SendAsync(request);
+        // Act - use partial-context token that authorizes but omits expected context keys
+        var response = await _fixture.GetWithTokenAsync($"{_fixture.HttpApiUrl}/api/nonstring-user-info", "partial-context");
 
         // Assert - generated Lambda handler returns 401 when context key is missing
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        await ResponseAssert.StatusCodeAsync(HttpStatusCode.Unauthorized, response);
     }
 
     /// <summary>
