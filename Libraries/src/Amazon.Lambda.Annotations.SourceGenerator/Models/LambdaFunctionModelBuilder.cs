@@ -36,7 +36,7 @@ namespace Amazon.Lambda.Annotations.SourceGenerator.Models
                 GeneratedMethod = generatedMethod,
                 LambdaMethod = lambdaMethod,
                 SerializerInfo = GetSerializerInfoAttribute(context, lambdaMethodSymbol),
-                StartupType = configureMethodSymbol != null ? TypeModelBuilder.Build(configureMethodSymbol.ContainingType, context) : null,
+                StartupType = configureMethodSymbol != null ? TypeModelBuilder.Build(configureMethodSymbol.ContainingType, context, lambdaMethodSymbol.ContainingNamespace) : null,
                 SourceGeneratorVersion = context.Compilation
                     .ReferencedAssemblyNames.FirstOrDefault(x => string.Equals(x.Name, "Amazon.Lambda.Annotations"))
                     ?.Version.ToString(),

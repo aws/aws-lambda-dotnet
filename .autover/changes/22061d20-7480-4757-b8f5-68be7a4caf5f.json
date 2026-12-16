@@ -1,0 +1,11 @@
+{
+  "Projects": [
+    {
+      "Name": "Amazon.Lambda.Annotations",
+      "Type": "Patch",
+      "ChangelogMessages": [
+        "Qualify parameter, return and startup types with global:: in generated handlers when a namespace shadows their root namespace."
+      ]
+    }
+  ]
+}
