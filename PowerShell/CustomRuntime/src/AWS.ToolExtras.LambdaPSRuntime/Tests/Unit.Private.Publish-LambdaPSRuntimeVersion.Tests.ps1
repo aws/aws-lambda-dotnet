@@ -78,7 +78,7 @@ Describe 'Publish-LambdaPSRuntimeVersion' -Tag 'Unit' {
         }
     }
 
-    It 'names the image and the Schema 2 cause in the not-active error' {
+    It 'names the image and the pull cause, not OCI, in the not-active error' {
         InModuleScope $script:moduleName {
             function New-LMCRuntime { param($Name, $Region, $ClientConfig, $ErrorAction) }
             # The runtime is looked up before it is created; by default it does not exist yet.
@@ -98,12 +98,11 @@ Describe 'Publish-LambdaPSRuntimeVersion' -Tag 'Unit' {
                 $threw = $true
                 $_.Exception.Message | Should -Match 'FAILED'
                 $_.Exception.Message | Should -Match 'acct\.dkr\.ecr\.us-east-1\.amazonaws\.com/rt:v1'
-                $_.Exception.Message | Should -Match 'Schema 2'
+                $_.Exception.Message | Should -Not -Match 'OCI'
                 # The version now exists, so a rerun needs another name; and the cause is something to check,
                 # not a rebuild with the tool that just built it.
                 $_.Exception.Message | Should -BeLike "*Version 'v1' already exists and is immutable, and its image tag stays in ECR, so publish under a new -RuntimeVersion.*"
-                $_.Exception.Message | Should -BeLike '*docker buildx imagetools inspect acct.dkr.ecr.us-east-1.amazonaws.com/rt:v1*'
-                $_.Exception.Message | Should -BeLike '*or Lambda could not pull it (check that the repository policy grants lambda.amazonaws.com pull for this runtime''s ARN)*'
+                $_.Exception.Message | Should -BeLike '*Check that Lambda could pull the image (that the repository policy grants lambda.amazonaws.com pull for this runtime''s ARN); ''docker buildx imagetools inspect acct.dkr.ecr.us-east-1.amazonaws.com/rt:v1'' shows what was pushed.*'
                 $_.Exception.Message | Should -Not -BeLike '*Rebuild with*'
             }
             $threw | Should -BeTrue
@@ -125,7 +124,7 @@ Describe 'Publish-LambdaPSRuntimeVersion' -Tag 'Unit' {
 
             $err.FullyQualifiedErrorId | Should -Be 'RuntimeVersionNotActive'
             $err.Exception.Message | Should -BeLike "*settled in state 'DELETING'*"
-            $err.Exception.Message | Should -Not -Match 'Schema 2'
+            $err.Exception.Message | Should -Not -Match 'repository policy'
         }
     }
 
@@ -379,7 +378,7 @@ Describe 'Publish-LambdaPSRuntimeVersion' -Tag 'Unit' {
         }
     }
 
-    It 'rethrows a non-already-exists New-LMCRuntime error instead of masking it' {
+    It 'throws RuntimeCreateFailed, naming the pushed image and keeping the service error, for a non-already-exists New-LMCRuntime error' {
         InModuleScope $script:moduleName {
             function New-LMCRuntime { param($Name, $Region, $ClientConfig, $ErrorAction) }
             # The runtime is looked up before it is created; by default it does not exist yet.
@@ -395,8 +394,10 @@ Describe 'Publish-LambdaPSRuntimeVersion' -Tag 'Unit' {
             }
             Mock 'New-LMCRuntimeVersion' -MockWith { [PSCustomObject]@{ Arn = 'arn:x' } }
 
-            { Publish-LambdaPSRuntimeVersion -RuntimeName 'my-ps' -ImageUri 'uri' -RuntimeVersion 'v1' -Architecture x86_64 -Region 'us-east-1' } |
-                Should -Throw -ExceptionType ([LambdaPSTests.Fakes.AccessDeniedException])
+            $err = { Publish-LambdaPSRuntimeVersion -RuntimeName 'my-ps' -ImageUri 'rt@sha256:abc' -RuntimeVersion 'v1' -Architecture x86_64 -Region 'us-east-1' } |
+                Should -Throw -ErrorId 'RuntimeCreateFailed' -PassThru
+            $err.Exception.InnerException | Should -BeOfType ([LambdaPSTests.Fakes.AccessDeniedException])
+            $err.Exception.Message | Should -BeLike "Could not create runtime 'my-ps' in region 'us-east-1': not authorized*. The image is pushed as 'rt@sha256:abc'; fix the cause and run again without -RuntimeVersion, or with a new one."
             Should -Invoke 'New-LMCRuntimeVersion' -Times 0 -Exactly
         }
     }

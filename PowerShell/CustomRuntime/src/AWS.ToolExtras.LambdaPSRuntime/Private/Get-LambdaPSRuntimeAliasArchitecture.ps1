@@ -4,7 +4,7 @@ function Get-LambdaPSRuntimeAliasArchitecture {
         Returns the CPU architectures Lambda reports for the current version of a customer-managed
         runtime alias.
     .DESCRIPTION
-        Thin, single-purpose seam over Get-LMCRuntimeAlias (AWS.Tools.LambdaCore). It exists so the
+        Thin, single-purpose seam over Get-LMCRuntimeAlias and Get-LMCRuntimeVersion (AWS.Tools.LambdaCore). It exists so the
         function deploy orchestrator has one mockable point for reading which architecture the
         runtime behind an alias was published for. It binds no AWS SDK assembly directly.
 
@@ -12,9 +12,9 @@ function Get-LambdaPSRuntimeAliasArchitecture {
         support when the function is created. This read lets the deployer check first, before
         creating anything, so the error names the runtime alias.
 
-        Returns the alias's Compatibility.Architectures as a string array ('x86_64' and/or 'arm64').
-        Lambda fills these in from the runtime version's image manifest, not from what was declared
-        at publish. The array is EMPTY if the service reports none, in which case the caller cannot
+        Returns the Compatibility.Architectures of the alias's version as a string array ('x86_64' and/or
+        'arm64'), or the alias's own when the version can't be read. Lambda fills these in from the
+        image manifest, not from what was declared at publish. The array is EMPTY if the service reports none, in which case the caller cannot
         verify the match and should say so rather than assume one.
 
         An alias that does not exist is a terminating RuntimeAliasNotFound error, and one scheduled for
@@ -67,8 +67,7 @@ function Get-LambdaPSRuntimeAliasArchitecture {
     # -ErrorVariable naming this internal helper.
 
     # Get-LMCRuntimeAlias takes -RuntimeName (the runtime name) and -Name (the alias name), matching
-    # New-LMCRuntimeAlias. Its response carries the alias's Compatibility block directly, so one call
-    # answers the question without a second Get-LMCRuntimeVersion round-trip.
+    # New-LMCRuntimeAlias.
     $clientConfig = Get-LambdaPSClientConfig -Service LambdaCore
     try {
         $aliasInfo = Get-LMCRuntimeAlias -RuntimeName $RuntimeName -Name $RuntimeAlias -Region $Region -ClientConfig $clientConfig @CredentialParameter -ErrorAction Stop
@@ -106,7 +105,11 @@ function Get-LambdaPSRuntimeAliasArchitecture {
             'RuntimeAliasPendingDeletion', [System.Management.Automation.ErrorCategory]::ResourceUnavailable, "$RuntimeName/$RuntimeAlias")
     }
 
-    $compatibility = if ($null -ne $aliasInfo) { $aliasInfo.Compatibility } else { $null }
-    [string[]]$architectures = Get-LambdaPSReportedArchitecture -Compatibility $compatibility
+    # The alias's own Compatibility can lag its version's after a move to a wider version.
+    $aliasVersion = $null
+    try { $aliasVersion = Get-LMCRuntimeVersion -RuntimeName $RuntimeName -Name ([string]$aliasInfo.RuntimeVersion) -Region $Region -ClientConfig $clientConfig @CredentialParameter -ErrorAction Stop }
+    catch { Write-Verbose "Could not read version '$($aliasInfo.RuntimeVersion)' of alias '$RuntimeAlias': $($_.Exception.Message)" }
+    [string[]]$architectures = Get-LambdaPSReportedArchitecture -Compatibility $aliasVersion.Compatibility
+    if ($architectures.Count -eq 0) { $architectures = Get-LambdaPSReportedArchitecture -Compatibility $aliasInfo.Compatibility }
     return , $architectures
 }

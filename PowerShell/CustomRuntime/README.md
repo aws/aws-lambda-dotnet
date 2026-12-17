@@ -19,10 +19,9 @@ image. This module automates building and deploying it. It lives deliberately ou
   running, the image build
   (`-BuildMethod Auto`, the default) builds and pushes the image of a project as scaffolded, without
   Docker. A local build (`-Tag`) or an edited Dockerfile still needs Docker. Docker is the only
-  container CLI this module supports. A customer-managed runtime needs a
-  Docker v2 Schema 2 manifest, which the image build emits with buildx's `--provenance=false`,
-  `--sbom=false` and `oci-mediatypes=false`. Other CLIs can produce one too (for example `podman push --format v2s2`),
-  but the module builds and tests with Docker only.
+  container CLI this module supports. The image build emits a single Docker v2 Schema 2 manifest
+  with buildx's `--provenance=false`, `--sbom=false` and `oci-mediatypes=false`. Lambda also accepts
+  OCI images, so other CLIs can build one too, but the module builds and tests with Docker only.
   `Test-LambdaPSContainerRuntime` preflights both the CLI and the plugin.
 - The container-free approaches (Layer, self-contained `.zip`) need no container runtime at all.
 - AWS.Tools 5.0.336 or later (`AWS.Tools.Lambda`, `AWS.Tools.LambdaCore`, `AWS.Tools.ECR`,
@@ -132,9 +131,9 @@ first, so the error names the runtime alias. The service reports each runtime ve
 the image manifest (not from anything the caller declares), and both deploy cmdlets check against it.
 `New-LambdaPSRuntimeDeployment -Architecture` builds for that platform and stops before moving the
 alias if the image turns out to be a different architecture — for example a buildx builder that cannot
-emit `linux/arm64`. Moving an existing alias to a version of a different architecture is allowed but
-warns: the functions bound to that alias fail to invoke until they are redeployed for the new
-architecture. `New-LambdaPSFunctionDeployment` reads the architecture from the alias: omit
+emit `linux/arm64`. Lambda refuses to move an alias to a version that drops one of its
+architectures, so the deploy stops with `AliasArchitectureDropped` before anything is built, under
+`-WhatIf` too. `New-LambdaPSFunctionDeployment` reads the architecture from the alias's version: omit
 `-Architecture` and the function takes the runtime's; state one that differs and the deploy stops
 before anything is created.
 
@@ -203,9 +202,11 @@ Update-LMCRuntimeAlias -RuntimeName my-powershell-runtime -Name default `
 ### Use a runtime from another account
 
 A function can bind to a runtime in another account of the same Region. The runtime's owner grants the
-function's account `lambda:GetRuntimeAlias` (the deploy reads the alias's architecture) and
-`lambda:AssociateRuntimeAlias` (Lambda binds the function) on the runtime's aliases. The policy goes on
-the runtime ARN, not an alias ARN, and replaces any policy the runtime already has:
+function's account `lambda:GetRuntimeAlias` (the deploy reads the alias) and
+`lambda:AssociateRuntimeAlias` (Lambda binds the function) on the runtime's aliases, and
+`lambda:GetRuntimeVersion` on its versions (the deploy reads the architecture of the alias's version, else
+the alias's own). The policy goes on the runtime ARN, not an alias ARN, and replaces any policy
+the runtime already has:
 
 ```powershell
 # In the runtime owner's account (111122223333)
@@ -215,14 +216,14 @@ $policy = @{
     Statement = @(@{
         Effect    = 'Allow'
         Principal = @{ AWS = 'arn:aws:iam::444455556666:root' }
-        Action    = 'lambda:GetRuntimeAlias', 'lambda:AssociateRuntimeAlias'
-        Resource  = "$runtimeArn/alias/*"
+        Action    = 'lambda:GetRuntimeAlias', 'lambda:AssociateRuntimeAlias', 'lambda:GetRuntimeVersion'
+        Resource  = "$runtimeArn/alias/*", "$runtimeArn/version/*"
     })
 } | ConvertTo-Json -Depth 4
 Write-LMResourcePolicy -ResourceArn $runtimeArn -Policy $policy -Region us-east-1
 ```
 
-In the other account, the identity that deploys also needs both actions on the alias ARN in its own
+In the other account, the identity that deploys also needs the same actions in its own
 policy, as [cross-account runtime permissions](https://docs.aws.amazon.com/lambda/latest/dg/cmr-permissions.html)
 describes. It passes the runtime ARN as `-RuntimeName`. The function takes the ARN's Region when
 `-Region` is omitted:
