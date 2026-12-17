@@ -14,8 +14,7 @@ function Publish-LambdaPSRuntimeVersion {
         settled to FAILED, or that is still CREATING when the wait budget runs out, is a terminating
         error. It must not return normally, because the caller's next step is to point an alias at
         the version -- so a silent non-ACTIVE return is how a deployment reports success and then
-        fails on every invoke. FAILED is easy to hit: Lambda pulls the image by digest and rejects an
-        OCI manifest, which recent BuildKit produces by default.
+        fails on every invoke.
     .PARAMETER RuntimeName
         The customer-managed runtime name to create or reuse.
     .PARAMETER ImageUri
@@ -110,7 +109,15 @@ function Publish-LambdaPSRuntimeVersion {
             $null = New-LMCRuntime -Name $RuntimeName -Region $Region -ClientConfig $clientConfig @CredentialParameter -ErrorAction Stop
         }
         catch {
-            if (-not (Test-LambdaPSServiceError -ErrorRecord $_ -ErrorCode 'ResourceConflictException')) { throw }
+            if (-not (Test-LambdaPSServiceError -ErrorRecord $_ -ErrorCode 'ResourceConflictException')) {
+                $serviceText = $_.Exception.Message.Trim()
+                if ($serviceText -notmatch '[.!?]["'')\]]*\z') { $serviceText += '.' }
+                throw [System.Management.Automation.ErrorRecord]::new(
+                    [System.InvalidOperationException]::new(
+                        ("Could not create runtime '$RuntimeName' in region '$Region': $serviceText " +
+                         "The image is pushed as '$ImageUri'; fix the cause and run again without -RuntimeVersion, or with a new one."), $_.Exception),
+                    'RuntimeCreateFailed', [System.Management.Automation.ErrorCategory]::InvalidOperation, $RuntimeName)
+            }
             Write-Verbose "Runtime '$RuntimeName' was created concurrently; reusing it."
         }
     }
@@ -196,9 +203,8 @@ function Publish-LambdaPSRuntimeVersion {
         # A FAILED version exists and is immutable, so a rerun under the same name is refused; say so, as
         # the architecture-mismatch error below does.
         $cause = if ($rv.State -eq 'FAILED') {
-            (" Check that the image is a Docker v2 Schema 2 manifest: Lambda pulls by digest and rejects OCI " +
-             "('docker buildx imagetools inspect $ImageUri' shows its media type), or Lambda could not pull it " +
-             "(check that the repository policy grants lambda.amazonaws.com pull for this runtime's ARN). Version '$RuntimeVersion' " +
+            (" Check that Lambda could pull the image (that the repository policy grants lambda.amazonaws.com pull " +
+             "for this runtime's ARN); 'docker buildx imagetools inspect $ImageUri' shows what was pushed. Version '$RuntimeVersion' " +
              'already exists and is immutable, and its image tag stays in ECR, so publish under a new -RuntimeVersion.')
         }
         else { '' }
