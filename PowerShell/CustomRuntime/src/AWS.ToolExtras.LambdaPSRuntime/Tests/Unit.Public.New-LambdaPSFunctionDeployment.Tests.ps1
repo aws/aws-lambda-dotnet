@@ -651,7 +651,7 @@ Describe 'New-LambdaPSFunctionDeployment' -Tag 'Unit' {
         It 'documents RuntimeServiceAccessDenied for the runtime read and RuntimeAliasCheckFailed for the alias read, as the seams raise them' {
             $description = (Get-Help New-LambdaPSFunctionDeployment -Full).Description.Text -join ' ' -replace '\s+', ' '
             $description | Should -Match 'A refused runtime read is RuntimeServiceAccessDenied'
-            $description | Should -Match 'a refused or otherwise failed read of the alias or\s+its version is RuntimeAliasCheckFailed'
+            $description | Should -Match 'a refused or otherwise failed alias read is RuntimeAliasCheckFailed'
         }
 
         It 'stops with RuntimeAliasCheckFailed before packaging when the alias read is refused' {

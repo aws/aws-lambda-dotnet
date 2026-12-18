@@ -53,23 +53,31 @@ Describe 'Get-LambdaPSRuntimeAliasArchitecture' -Tag 'Unit' {
         }
     }
 
-    It 'throws RuntimeAliasCheckFailed, rather than use the alias''s own architectures, when the version read is refused' {
-        InModuleScope $script:moduleName {
+    It 'warns <Expected> and returns the alias''s own architectures when the version read <Case>' -ForEach @(
+        @{ Case = 'is refused'; Fault = 'AccessDeniedException'; Expected = 'once' }
+        @{ Case = 'finds no version'; Fault = 'ResourceNotFoundException'; Expected = 'never' }
+    ) {
+        InModuleScope $script:moduleName -Parameters @{ Fault = $Fault; Expected = $Expected } {
+            param($Fault, $Expected)
             # Arrange
             function Get-LMCRuntimeAlias { param($RuntimeName, $Name, $Region, $ClientConfig, $ErrorAction) }
             Mock 'Get-LMCRuntimeAlias' -MockWith {
                 [PSCustomObject]@{ Name = 'default'; RuntimeVersion = 'both1'; Compatibility = [PSCustomObject]@{ Architectures = @('x86_64') } }
             }
-            Mock 'Get-LMCRuntimeVersion' -MockWith { throw [LambdaPSTests.Fakes.AccessDeniedException]::new('not authorized to perform lambda:GetRuntimeVersion') }
+            $script:versionFault = $Fault
+            Mock 'Get-LMCRuntimeVersion' -MockWith { throw (New-Object "LambdaPSTests.Fakes.$script:versionFault" 'not authorized to perform lambda:GetRuntimeVersion') }
 
             # Act
-            $err = { Get-LambdaPSRuntimeAliasArchitecture -RuntimeName 'my-ps' -RuntimeAlias 'default' -Region 'us-east-1' } |
-                Should -Throw -ErrorId 'RuntimeAliasCheckFailed' -PassThru
+            [string[]]$result = Get-LambdaPSRuntimeAliasArchitecture -RuntimeName 'my-ps' -RuntimeAlias 'default' -Region 'us-east-1' -WarningVariable warnings -WarningAction SilentlyContinue
 
             # Assert
-            $err.Exception.Message | Should -BeExactly ("Could not read version 'both1' of alias 'default' of runtime 'my-ps' in region 'us-east-1' " +
-                'to check its architecture: not authorized to perform lambda:GetRuntimeVersion. Nothing was packaged or created.')
-            $err.Exception.InnerException | Should -BeOfType ([LambdaPSTests.Fakes.AccessDeniedException])
+            $result | Should -Be @('x86_64')
+            if ($Expected -eq 'once') {
+                @($warnings).Count | Should -Be 1
+                "$($warnings[0])" | Should -BeExactly ("Could not read version 'both1' of alias 'default' (not authorized to perform lambda:GetRuntimeVersion), " +
+                    "so the architecture check uses the alias's own, which can lag its version's.")
+            }
+            else { @($warnings).Count | Should -Be 0 }
         }
     }
 
