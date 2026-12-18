@@ -65,8 +65,8 @@ function New-LambdaPSRuntimeDeployment {
         tag is pushed over; a repository that cannot be read stops it with RuntimeImageTagCheckFailed.
         A version that cannot be read for any reason other than not existing stops the deploy with
         RuntimeVersionCheckFailed, rather than being taken as new. For a new version it then reads
-        -RuntimeAlias, to warn when the deploy moves it off a version that supports an architecture
-        the new version does not. A missing alias is created by the deploy, and one scheduled for
+        -RuntimeAlias, and stops with AliasArchitectureDropped if the new version lacks one of the
+        alias's architectures. A missing alias is created by the deploy, and one scheduled for
         deletion stops it with RuntimeAliasPendingDeletion; any other failed read, such as a refused
         lambda:GetRuntimeAlias, stops the deploy with RuntimeAliasCheckFailed. The image is built
         before the ECR repository is ensured, so a failed build leaves nothing in AWS; the push reuses
@@ -102,7 +102,9 @@ function New-LambdaPSRuntimeDeployment {
                                 runtime's versions could not be listed to name a new one),
                                 RuntimeVersionCheckFailed, RuntimeVersionExists, RuntimeImageTagExists,
                                 RuntimeImageTagCheckFailed, RuntimeAliasCheckFailed,
-                                RuntimeAliasPendingDeletion, PwshArm64HashNotPinned
+                                RuntimeAliasPendingDeletion, AliasArchitectureDropped (the
+                                alias supports an architecture -Architecture does not),
+                                PwshArm64HashNotPinned
                                 (-Architecture arm64 for a pwsh version with no pinned arm64 hash),
                                 PwshX64HashNotPinned (a no-Docker x86_64 build of a pwsh version
                                 with no pinned x64 hash), PwshReleaseOlderThanAlias (the pinned
@@ -121,7 +123,8 @@ function New-LambdaPSRuntimeDeployment {
                                 -IncludeModule names),
                                 ModuleInstallerNotFound, AWSToolsInstallerImportFailed
           build and push        ExternalToolFailed, EcrDockerLoginFailed, ReservedPathNotEmpty
-          publish               RuntimeVersionExists (a concurrent deploy published the same
+          publish               RuntimeCreateFailed (the message names the pushed image),
+                                RuntimeVersionExists (a concurrent deploy published the same
                                 version name), RuntimeVersionNotActive, RuntimeVersionTimeout,
                                 RuntimeVersionWaitFailed
                                 (the new version's state could not be read),
@@ -213,13 +216,12 @@ function New-LambdaPSRuntimeDeployment {
         image is built for that platform, and after publishing, the architecture the service reads
         from the image is checked against it: a mismatch (for example a builder that cannot emit
         linux/arm64) stops the deploy before the alias is moved. New-LambdaPSFunctionDeployment reads
-        the same architecture from the alias, adopts it when -Architecture is not given, and refuses a
+        the same architecture from the alias's version, adopts it when -Architecture is not given, and refuses a
         mismatch -- Lambda also rejects a mismatched function when it is created, but checking first
         means the error names the runtime alias.
         When -RuntimeAlias already points at a version that supports an architecture the new version
-        does not, the alias is still moved, with a warning given before anything is created or
-        confirmed, and under -WhatIf: functions bound to it that were built for that architecture fail
-        to invoke from their next cold start until they are redeployed.
+        does not, the deploy stops with AliasArchitectureDropped before anything is built, under
+        -WhatIf too, because Lambda refuses an alias move that drops an architecture.
     .PARAMETER BuildMethod
         Auto (default): Docker when docker and buildx are installed and the daemon answers, else the
         no-Docker builder. It also uses the no-Docker builder when docker's buildx builder lists
@@ -576,8 +578,8 @@ function New-LambdaPSRuntimeDeployment {
         # - Version: versions are immutable, and creating an existing one is refused only after the push
         #   has moved its image tag. GetRuntimeVersion answers a missing version with
         #   ResourceNotFoundException, so one read answers the question.
-        # - Alias: moving the alias to a version of another architecture breaks the functions bound to it,
-        #   so the alias is read and the move is warned about before anything is created.
+        # - Alias: Lambda refuses to move an alias to a version that drops one of its architectures, so
+        #   the alias is read and such a move is refused before anything is created.
         # - Version name: the default <pwsh release>-<n> is one past the highest n the runtime or its
         #   repository's image tags have, so running the same command again publishes a new version.
         $lambdaCoreConfig = Get-LambdaPSClientConfig -Service LambdaCore
@@ -648,6 +650,16 @@ function New-LambdaPSRuntimeDeployment {
         }
         if ($runtimeVersionDefaulted) { & $assertNameLength 'version' $RuntimeVersion 63 'RuntimeVersion' 'RuntimeVersionNameTooLong' }
         if ($runtimeExists) {
+            # An alias's own Compatibility can lag its version's after a move to a wider version, so
+            # the version's is used when it can be read.
+            $getAliasArchitecture = {
+                param($Alias)
+                $aliasVersion = $null
+                try { $aliasVersion = Get-LMCRuntimeVersion -RuntimeName $RuntimeName -Name ([string]$Alias.RuntimeVersion) -Region $Region -ClientConfig $lambdaCoreConfig @credentialParameter -ErrorAction Stop }
+                catch { Write-Verbose "Could not read version '$($Alias.RuntimeVersion)' of alias '$RuntimeAlias': $($_.Exception.Message)" }
+                [string[]]$fromVersion = Get-LambdaPSReportedArchitecture -Compatibility $aliasVersion.Compatibility
+                if ($fromVersion.Count -gt 0) { , $fromVersion } else { , (Get-LambdaPSReportedArchitecture -Compatibility $Alias.Compatibility) }
+            }
             $existingVersion = $null
             # Fail closed: a version that could not be read is not proof the version is new, and
             # carrying on would push over an existing version's image tag. Only not-found means new.
@@ -680,37 +692,35 @@ function New-LambdaPSRuntimeDeployment {
                     " Its image is [$($existingArchitecture -join ', ')], not '$Architecture'."
                 }
                 elseif ($state -eq 'ACTIVE') {
-                    # Running the named Update-LMCRuntimeAlias points the alias at this existing version, so
-                    # say which of the alias's architectures that version lacks. An alias already on the
-                    # version needs no command. The read is best effort: an alias that is missing or cannot
-                    # be read, or a version that reports no architecture, gets no note, and the refusal
-                    # stands either way.
-                    $moveNote = ''
+                    # Lambda refuses to move an alias to a version that lacks one of its architectures, so
+                    # Update-LMCRuntimeAlias is advised only when the version keeps them all. The read is best
+                    # effort: an alias that is missing or cannot be read, or a version that reports no
+                    # architecture, gets the advice, and the refusal stands either way.
                     $aliasOnVersion = $false
+                    [string[]]$droppedArchitecture = @()
                     try {
                         $currentAlias = Get-LMCRuntimeAlias -RuntimeName $RuntimeName -Name $RuntimeAlias -Region $Region -ClientConfig $lambdaCoreConfig @credentialParameter -ErrorAction Stop
                         # Version names are case-sensitive.
                         $aliasOnVersion = [string]$currentAlias.RuntimeVersion -ceq $RuntimeVersion
-                        [string[]]$aliasArchitecture = Get-LambdaPSReportedArchitecture -Compatibility $currentAlias.Compatibility
-                        [string[]]$droppedArchitecture = @()
+                        [string[]]$aliasArchitecture = & $getAliasArchitecture $currentAlias
                         if ($existingArchitecture.Count -gt 0) {
                             $droppedArchitecture = @($aliasArchitecture | Where-Object { $existingArchitecture -notcontains $_ })
                         }
-                        if ($droppedArchitecture.Count -gt 0) {
-                            $moveNote = (" Running Update-LMCRuntimeAlias moves the alias off a [$($aliasArchitecture -join ', ')] version: functions " +
-                                "bound to it that were built for [$($droppedArchitecture -join ', ')] fail to invoke from " +
-                                "their next cold start until they are redeployed with -Architecture $Architecture.")
-                        }
                     }
-                    catch { $moveNote = ''; $aliasOnVersion = $false }
+                    catch { $aliasOnVersion = $false }
                     if ($aliasOnVersion) {
                         " Alias '$RuntimeAlias' already points at it."
+                    }
+                    elseif ($droppedArchitecture.Count -gt 0) {
+                        $keep = if ($aliasArchitecture.Count -eq 1) { "-Architecture $($aliasArchitecture[0]) or another -RuntimeAlias" } else { 'another -RuntimeAlias' }
+                        (" Alias '$RuntimeAlias' cannot be moved to it: Lambda refuses an alias move that drops " +
+                         "[$($droppedArchitecture -join ', ')]. With the new -RuntimeVersion, pass $keep.")
                     }
                     else {
                         (" If an earlier run published it but did not move the alias, run Update-LMCRuntimeAlias " +
                          "-RuntimeName $RuntimeName -Name $RuntimeAlias -RuntimeVersion $RuntimeVersion -Region $Region" +
                          "$(Get-LambdaPSCredentialArgumentText -CredentialParameter $credentialParameter) " +
-                         "(New-LMCRuntimeAlias if the alias does not exist yet).$moveNote")
+                         '(New-LMCRuntimeAlias if the alias does not exist yet).')
                     }
                 }
                 elseif ($state -eq 'CREATING') {
@@ -718,7 +728,8 @@ function New-LambdaPSRuntimeDeployment {
                     # RuntimeVersionTimeout); running again publishes another version, so give the commands that finish this one.
                     $commandArguments = "-Region $Region$(Get-LambdaPSCredentialArgumentText -CredentialParameter $credentialParameter)"
                     (" It is still being created; check with Get-LMCRuntimeVersion -RuntimeName $RuntimeName -Name $RuntimeVersion $commandArguments. " +
-                     "Once it is ACTIVE and its Compatibility.Architectures is '$Architecture', point the alias at it with " +
+                     "Once it is ACTIVE and its Compatibility.Architectures is '$Architecture', and if the alias supports no other " +
+                     "architecture (Lambda refuses a move that drops one), point the alias at it with " +
                      "Update-LMCRuntimeAlias -RuntimeName $RuntimeName -Name $RuntimeAlias -RuntimeVersion $RuntimeVersion $commandArguments " +
                      '(New-LMCRuntimeAlias if the alias does not exist yet).')
                 }
@@ -732,10 +743,9 @@ function New-LambdaPSRuntimeDeployment {
                         'RuntimeVersionExists', [System.Management.Automation.ErrorCategory]::ResourceExists, $RuntimeVersion))
             }
 
-            # Moving the alias to a version of another architecture breaks the functions bound to it
-            # that were built for the old one. Say so here, before anything is created or confirmed, and
-            # under -WhatIf too. This runs only for a new version: an existing one is refused above and
-            # moves nothing. A missing alias is fine: the deploy creates it.
+            # Lambda refuses to move an alias to a version that lacks one of its architectures, so refuse
+            # here, before anything is built, and under -WhatIf too. This runs only for a new version: an
+            # existing one is refused above. A missing alias is fine: the deploy creates it.
             $currentAlias = $null
             try {
                 $currentAlias = Get-LMCRuntimeAlias -RuntimeName $RuntimeName -Name $RuntimeAlias -Region $Region -ClientConfig $lambdaCoreConfig @credentialParameter -ErrorAction Stop
@@ -764,24 +774,26 @@ function New-LambdaPSRuntimeDeployment {
                         'RuntimeAliasPendingDeletion', [System.Management.Automation.ErrorCategory]::ResourceUnavailable, "$RuntimeName/$RuntimeAlias"))
             }
             if ($null -ne $currentAlias) {
-                [string[]]$aliasArchitecture = Get-LambdaPSReportedArchitecture -Compatibility $currentAlias.Compatibility
+                [string[]]$aliasArchitecture = & $getAliasArchitecture $currentAlias
                 # Any architecture the alias supports that the new version does not is dropped,
                 # including one of a version that supports both.
                 [string[]]$droppedArchitecture = @($aliasArchitecture | Where-Object { $_ -ne $Architecture })
                 if ($droppedArchitecture.Count -gt 0) {
-                    $move = if ($WhatIfPreference) { 'would move' } else { 'moves' }
-                    Write-Warning ("Alias '$RuntimeAlias' of runtime '$RuntimeName' points at a " +
-                        "[$($aliasArchitecture -join ', ')] version; this deploy $move it to '$RuntimeVersion', which is " +
-                        "'$Architecture'. Functions bound to the alias that were built for " +
-                        "[$($droppedArchitecture -join ', ')] fail to invoke from their next cold start until they " +
-                        "are redeployed with -Architecture $Architecture.")
+                    $keep = if ($aliasArchitecture.Count -eq 1) { "Pass -Architecture $($aliasArchitecture[0]) or another -RuntimeAlias" } else { 'Pass another -RuntimeAlias' }
+                    $PSCmdlet.ThrowTerminatingError(
+                        [System.Management.Automation.ErrorRecord]::new(
+                            [System.InvalidOperationException]::new(
+                                ("Alias '$RuntimeAlias' of runtime '$RuntimeName' points at a version for [$($aliasArchitecture -join ', ')], " +
+                                 "and Lambda refuses to move it to a version for '$Architecture' only, which drops " +
+                                 "[$($droppedArchitecture -join ', ')]. $keep. Nothing was built or pushed.")),
+                            'AliasArchitectureDropped', [System.Management.Automation.ErrorCategory]::InvalidOperation, "$RuntimeName/$RuntimeAlias"))
                 }
                 # A pinned release is a fallback (or arm64's newest hash), so it must not downgrade an
                 # alias that an earlier run moved to a newer release of the same line and architecture.
                 # The release is read from the version's release note, which the deploy writes, or else
                 # from a default <release>-<n> name.
                 $aliasRelease = $null
-                if ($pwshRelease.Source -eq 'Pinned' -and $droppedArchitecture.Count -eq 0) {
+                if ($pwshRelease.Source -eq 'Pinned') {
                     $aliasVersionName = [string]$currentAlias.RuntimeVersion
                     try {
                         $aliasVersion = Get-LMCRuntimeVersion -RuntimeName $RuntimeName -Name $aliasVersionName -Region $Region -ClientConfig $lambdaCoreConfig @credentialParameter -ErrorAction Stop

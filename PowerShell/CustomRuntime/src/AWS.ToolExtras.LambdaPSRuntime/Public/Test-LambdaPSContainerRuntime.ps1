@@ -11,7 +11,7 @@ function Test-LambdaPSContainerRuntime {
 
         Docker is the only supported container CLI. The image build depends on buildx specifically --
         on '--provenance=false', '--sbom=false' and 'oci-mediatypes=false' -- to emit the Docker v2
-        Schema 2 manifest that a customer-managed runtime requires, and neither the flags nor the
+        Schema 2 manifest it pushes, and neither the flags nor the
         single-step push behaviour carry over to podman, finch, or nerdctl. Probing for those would
         report a runtime the build then cannot use, so this cmdlet does not pretend to support them.
         Without Docker, -BuildMethod Auto (the default) or NoDocker on Build-LambdaPSRuntimeImage and
@@ -68,8 +68,8 @@ function Test-LambdaPSContainerRuntime {
         if ($LASTEXITCODE -ne 0) {
             $message = "The docker CLI at '$($command.Source)' does not support 'buildx' " +
                 "(docker buildx version exited with $LASTEXITCODE). buildx is required: the image build " +
-                'uses --provenance=false, --sbom=false and oci-mediatypes=false to produce the Docker v2 Schema 2 ' +
-                'manifest a customer-managed runtime needs. Install the buildx plugin: see ' +
+                'uses --provenance=false, --sbom=false and oci-mediatypes=false to produce a single Docker v2 Schema 2 ' +
+                'manifest. Install the buildx plugin: see ' +
                 'https://github.com/docker/buildx#installing.'
             $PSCmdlet.ThrowTerminatingError(
                 [System.Management.Automation.ErrorRecord]::new(
