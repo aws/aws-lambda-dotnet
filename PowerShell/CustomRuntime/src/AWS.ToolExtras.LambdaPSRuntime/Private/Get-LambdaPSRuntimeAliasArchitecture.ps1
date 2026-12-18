@@ -13,14 +13,15 @@ function Get-LambdaPSRuntimeAliasArchitecture {
         creating anything, so the error names the runtime alias.
 
         Returns the Compatibility.Architectures of the alias's version as a string array ('x86_64' and/or
-        'arm64'), or the alias's own when the version can't be read. Lambda fills these in from the
+        'arm64'), or the alias's own when the version is not found. Lambda fills these in from the
         image manifest, not from what was declared at publish. The array is EMPTY if the service reports none, in which case the caller cannot
         verify the match and should say so rather than assume one.
 
         An alias that does not exist is a terminating RuntimeAliasNotFound error, and one scheduled for
         deletion RuntimeAliasPendingDeletion: a function bound to it would otherwise be created and fail
         on every invoke. Any other failed read (a refused lambda:GetRuntimeAlias, for one) is a
-        terminating RuntimeAliasCheckFailed error that wraps the service's error.
+        terminating RuntimeAliasCheckFailed error that wraps the service's error, as is a failed read of
+        the alias's version (a refused lambda:GetRuntimeVersion, for one).
     .PARAMETER RuntimeName
         The customer-managed runtime name the alias belongs to.
     .PARAMETER RuntimeAlias
@@ -105,10 +106,22 @@ function Get-LambdaPSRuntimeAliasArchitecture {
             'RuntimeAliasPendingDeletion', [System.Management.Automation.ErrorCategory]::ResourceUnavailable, "$RuntimeName/$RuntimeAlias")
     }
 
-    # The alias's own Compatibility can lag its version's after a move to a wider version.
+    # The alias's own Compatibility can lag its version's after a move to a wider version, so it is
+    # used only when the version is not found.
     $aliasVersion = $null
     try { $aliasVersion = Get-LMCRuntimeVersion -RuntimeName $RuntimeName -Name ([string]$aliasInfo.RuntimeVersion) -Region $Region -ClientConfig $clientConfig @CredentialParameter -ErrorAction Stop }
-    catch { Write-Verbose "Could not read version '$($aliasInfo.RuntimeVersion)' of alias '$RuntimeAlias': $($_.Exception.Message)" }
+    catch {
+        if (-not (Test-LambdaPSServiceError -ErrorRecord $_ -ErrorCode 'ResourceNotFoundException')) {
+            $serviceText = $_.Exception.Message.Trim()
+            if ($serviceText -and $serviceText -notmatch '[.!?]["'')\]]*\z') { $serviceText += '.' }
+            $serviceDetail = if ($serviceText) { ": $serviceText" } else { '.' }
+            throw [System.Management.Automation.ErrorRecord]::new(
+                [System.InvalidOperationException]::new(
+                    ("Could not read version '$($aliasInfo.RuntimeVersion)' of alias '$RuntimeAlias' of runtime '$RuntimeName' in region " +
+                     "'$Region' to check its architecture$serviceDetail Nothing was packaged or created."), $_.Exception),
+                'RuntimeAliasCheckFailed', [System.Management.Automation.ErrorCategory]::ReadError, "$RuntimeName/$RuntimeAlias")
+        }
+    }
     [string[]]$architectures = Get-LambdaPSReportedArchitecture -Compatibility $aliasVersion.Compatibility
     if ($architectures.Count -eq 0) { $architectures = Get-LambdaPSReportedArchitecture -Compatibility $aliasInfo.Compatibility }
     return , $architectures

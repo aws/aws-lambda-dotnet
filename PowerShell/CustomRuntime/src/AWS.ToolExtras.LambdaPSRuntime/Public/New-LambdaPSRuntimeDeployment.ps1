@@ -67,8 +67,9 @@ function New-LambdaPSRuntimeDeployment {
         RuntimeVersionCheckFailed, rather than being taken as new. For a new version it then reads
         -RuntimeAlias, and stops with AliasArchitectureDropped if the new version lacks one of the
         alias's architectures. A missing alias is created by the deploy, and one scheduled for
-        deletion stops it with RuntimeAliasPendingDeletion; any other failed read, such as a refused
-        lambda:GetRuntimeAlias, stops the deploy with RuntimeAliasCheckFailed. The image is built
+        deletion stops it with RuntimeAliasPendingDeletion; any other failed read of the alias or its
+        version, such as a refused lambda:GetRuntimeAlias or lambda:GetRuntimeVersion, stops the deploy
+        with RuntimeAliasCheckFailed. The image is built
         before the ECR repository is ensured, so a failed build leaves nothing in AWS; the push reuses
         the local build's cache. The local build leaves an image tagged
         <RepositoryName>:<RuntimeVersion> in the local docker store, and with docker's default builder
@@ -650,13 +651,24 @@ function New-LambdaPSRuntimeDeployment {
         }
         if ($runtimeVersionDefaulted) { & $assertNameLength 'version' $RuntimeVersion 63 'RuntimeVersion' 'RuntimeVersionNameTooLong' }
         if ($runtimeExists) {
-            # An alias's own Compatibility can lag its version's after a move to a wider version, so
-            # the version's is used when it can be read.
+            # An alias's own Compatibility can lag its version's after a move to a wider version, so it
+            # is used only when the version is not found.
             $getAliasArchitecture = {
                 param($Alias)
                 $aliasVersion = $null
                 try { $aliasVersion = Get-LMCRuntimeVersion -RuntimeName $RuntimeName -Name ([string]$Alias.RuntimeVersion) -Region $Region -ClientConfig $lambdaCoreConfig @credentialParameter -ErrorAction Stop }
-                catch { Write-Verbose "Could not read version '$($Alias.RuntimeVersion)' of alias '$RuntimeAlias': $($_.Exception.Message)" }
+                catch {
+                    if (-not (Test-LambdaPSServiceError -ErrorRecord $_ -ErrorCode 'ResourceNotFoundException')) {
+                        $serviceText = $_.Exception.Message.Trim()
+                        if ($serviceText -and $serviceText -notmatch '[.!?]["'')\]]*\z') { $serviceText += '.' }
+                        $serviceDetail = if ($serviceText) { ": $serviceText" } else { '.' }
+                        throw [System.Management.Automation.ErrorRecord]::new(
+                            [System.InvalidOperationException]::new(
+                                ("Could not read version '$($Alias.RuntimeVersion)' of alias '$RuntimeAlias' of runtime '$RuntimeName' in region " +
+                                 "'$Region' to check its architecture$serviceDetail Nothing was built or pushed."), $_.Exception),
+                            'RuntimeAliasCheckFailed', [System.Management.Automation.ErrorCategory]::ReadError, "$RuntimeName/$RuntimeAlias")
+                    }
+                }
                 [string[]]$fromVersion = Get-LambdaPSReportedArchitecture -Compatibility $aliasVersion.Compatibility
                 if ($fromVersion.Count -gt 0) { , $fromVersion } else { , (Get-LambdaPSReportedArchitecture -Compatibility $Alias.Compatibility) }
             }
@@ -774,7 +786,7 @@ function New-LambdaPSRuntimeDeployment {
                         'RuntimeAliasPendingDeletion', [System.Management.Automation.ErrorCategory]::ResourceUnavailable, "$RuntimeName/$RuntimeAlias"))
             }
             if ($null -ne $currentAlias) {
-                [string[]]$aliasArchitecture = & $getAliasArchitecture $currentAlias
+                [string[]]$aliasArchitecture = try { & $getAliasArchitecture $currentAlias } catch { $PSCmdlet.ThrowTerminatingError($_) }
                 # Any architecture the alias supports that the new version does not is dropped,
                 # including one of a version that supports both.
                 [string[]]$droppedArchitecture = @($aliasArchitecture | Where-Object { $_ -ne $Architecture })
