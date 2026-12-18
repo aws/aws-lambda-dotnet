@@ -1284,7 +1284,7 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
 
             $err.FullyQualifiedErrorId | Should -Be 'RuntimeVersionExists,New-LambdaPSRuntimeDeployment'
             $err.Exception.Message | Should -BeLike "*version 'v1' (CREATING)*"
-            $err.Exception.Message | Should -BeLike "*untouched. It is still being created; check with Get-LMCRuntimeVersion -RuntimeName my-ps -Name v1 -Region us-east-1 -ProfileName 'dev' -ProfileLocation '$credentialFile'. Once it is ACTIVE and its Compatibility.Architectures is 'arm64', point the alias at it with Update-LMCRuntimeAlias -RuntimeName my-ps -Name default -RuntimeVersion v1 -Region us-east-1 -ProfileName 'dev' -ProfileLocation '$credentialFile' (New-LMCRuntimeAlias if the alias does not exist yet)."
+            $err.Exception.Message | Should -BeLike "*untouched. It is still being created; check with Get-LMCRuntimeVersion -RuntimeName my-ps -Name v1 -Region us-east-1 -ProfileName 'dev' -ProfileLocation '$credentialFile'. Once it is ACTIVE and its Compatibility.Architectures is 'arm64', and if the alias supports no other architecture (Lambda refuses a move that drops one), point the alias at it with Update-LMCRuntimeAlias -RuntimeName my-ps -Name default -RuntimeVersion v1 -Region us-east-1 -ProfileName 'dev' -ProfileLocation '$credentialFile' (New-LMCRuntimeAlias if the alias does not exist yet)."
         }
 
         # An alias already on the existing version needs no command; one on another version still gets it.
@@ -1491,8 +1491,8 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
                 Should -Throw -ErrorId 'AliasArchitectureDropped,New-LambdaPSRuntimeDeployment' -PassThru
 
             # Assert
-            $err.Exception.Message | Should -BeExactly ("Alias 'default' of runtime 'my-ps' points at a [$($Current -join ', ')] version, and Lambda " +
-                "refuses to move it to a '$New' one, which drops [$Dropped]. $Keep Nothing was built or pushed.")
+            $err.Exception.Message | Should -BeExactly ("Alias 'default' of runtime 'my-ps' points at a version for [$($Current -join ', ')], and Lambda " +
+                "refuses to move it to a version for '$New' only, which drops [$Dropped]. $Keep Nothing was built or pushed.")
             Should -Invoke 'New-LambdaPSRuntimeProject' -ModuleName $script:moduleName -Times 0 -Exactly
         }
 
@@ -1510,11 +1510,11 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
                 Should -Throw -ErrorId 'AliasArchitectureDropped,New-LambdaPSRuntimeDeployment' -PassThru
 
             # Assert
-            $err.Exception.Message | Should -BeLike '*points at a `[x86_64, arm64`] version*drops `[arm64`]*'
+            $err.Exception.Message | Should -BeLike '*points at a version for `[x86_64, arm64`]*drops `[arm64`]*'
             Should -Invoke 'Get-LMCRuntimeVersion' -ModuleName $script:moduleName -Times 1 -Exactly -ParameterFilter { $Name -ceq 'both1' }
         }
 
-        # When the version exists the deploy refuses and moves nothing, so nothing warns about a move.
+        # When the version exists the deploy refuses before any stage that warns.
         It 'does not warn when an existing <State> version refuses the run' -ForEach @(
             @{ State = 'ACTIVE'; VersionArchitecture = 'arm64'; Architecture = 'x86_64' }
             @{ State = 'FAILED'; VersionArchitecture = 'x86_64'; Architecture = 'x86_64' }
@@ -1547,10 +1547,10 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
         }
 
         It 'says the alias cannot be moved to the existing version, without the Update-LMCRuntimeAlias advice, when it drops <Dropped>' -ForEach @(
-            @{ AliasVersion = 'v1'; Alias = @('x86_64'); Version = @('arm64'); Architecture = 'arm64'; Dropped = 'x86_64' }
-            @{ AliasVersion = 'v1'; Alias = @('x86_64', 'arm64'); Version = @('x86_64'); Architecture = 'x86_64'; Dropped = 'arm64' }
+            @{ AliasVersion = 'v1'; Alias = @('x86_64'); Version = @('arm64'); Architecture = 'arm64'; Dropped = 'x86_64'; Keep = '-Architecture x86_64 or another -RuntimeAlias' }
+            @{ AliasVersion = 'v1'; Alias = @('x86_64', 'arm64'); Version = @('x86_64'); Architecture = 'x86_64'; Dropped = 'arm64'; Keep = 'another -RuntimeAlias' }
             # Version names are case-sensitive, so an alias on 'V2' is on another version than 'v2'.
-            @{ AliasVersion = 'V2'; Alias = @('arm64'); Version = @('x86_64'); Architecture = 'x86_64'; Dropped = 'arm64' }
+            @{ AliasVersion = 'V2'; Alias = @('arm64'); Version = @('x86_64'); Architecture = 'x86_64'; Dropped = 'arm64'; Keep = '-Architecture arm64 or another -RuntimeAlias' }
         ) {
             # Arrange
             Mock 'Get-LMCRuntimeAlias' -ModuleName $script:moduleName -MockWith {
@@ -1565,7 +1565,7 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
                 Should -Throw -ErrorId 'RuntimeVersionExists,New-LambdaPSRuntimeDeployment' -PassThru
 
             # Assert
-            $err.Exception.Message | Should -BeLike "*untouched. Alias 'default' cannot be moved to it: Lambda refuses an alias move that drops ``[$Dropped``]."
+            $err.Exception.Message | Should -BeLike "*untouched. Alias 'default' cannot be moved to it: Lambda refuses an alias move that drops ``[$Dropped``]. With the new -RuntimeVersion, pass $Keep."
             $err.Exception.Message | Should -Not -BeLike '*run Update-LMCRuntimeAlias*'
         }
 
