@@ -1514,6 +1514,27 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
             Should -Invoke 'Get-LMCRuntimeVersion' -ModuleName $script:moduleName -Times 1 -Exactly -ParameterFilter { $Name -ceq 'both1' }
         }
 
+        It 'throws RuntimeAliasCheckFailed and builds nothing when the alias''s version cannot be read (WhatIf <WhatIf>)' -ForEach @(
+            @{ WhatIf = $false }, @{ WhatIf = $true }
+        ) {
+            # Arrange
+            Mock 'Get-LMCRuntimeAlias' -ModuleName $script:moduleName -MockWith {
+                [PSCustomObject]@{ Name = 'default'; RuntimeVersion = 'both1'; Compatibility = [PSCustomObject]@{ Architectures = @('x86_64') } }
+            }
+            Mock 'Get-LMCRuntimeVersion' -ModuleName $script:moduleName -ParameterFilter { $Name -ceq 'both1' } -MockWith {
+                throw [LambdaPSTests.Fakes.AccessDeniedException]::new('Rate exceeded')
+            }
+
+            # Act
+            $err = { New-LambdaPSRuntimeDeployment @script:splat -Architecture x86_64 -WhatIf:$WhatIf } |
+                Should -Throw -ErrorId 'RuntimeAliasCheckFailed,New-LambdaPSRuntimeDeployment' -PassThru
+
+            # Assert
+            $err.Exception.Message | Should -BeExactly ("Could not read version 'both1' of alias 'default' of runtime 'my-ps' in region 'us-east-1' " +
+                'to check its architecture: Rate exceeded. Nothing was built or pushed.')
+            Should -Invoke 'New-LambdaPSRuntimeProject' -ModuleName $script:moduleName -Times 0 -Exactly
+        }
+
         # When the version exists the deploy refuses before any stage that warns.
         It 'does not warn when an existing <State> version refuses the run' -ForEach @(
             @{ State = 'ACTIVE'; VersionArchitecture = 'arm64'; Architecture = 'x86_64' }

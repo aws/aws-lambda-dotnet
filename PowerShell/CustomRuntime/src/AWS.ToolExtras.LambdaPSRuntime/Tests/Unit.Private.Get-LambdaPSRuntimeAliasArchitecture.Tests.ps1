@@ -53,6 +53,26 @@ Describe 'Get-LambdaPSRuntimeAliasArchitecture' -Tag 'Unit' {
         }
     }
 
+    It 'throws RuntimeAliasCheckFailed, rather than use the alias''s own architectures, when the version read is refused' {
+        InModuleScope $script:moduleName {
+            # Arrange
+            function Get-LMCRuntimeAlias { param($RuntimeName, $Name, $Region, $ClientConfig, $ErrorAction) }
+            Mock 'Get-LMCRuntimeAlias' -MockWith {
+                [PSCustomObject]@{ Name = 'default'; RuntimeVersion = 'both1'; Compatibility = [PSCustomObject]@{ Architectures = @('x86_64') } }
+            }
+            Mock 'Get-LMCRuntimeVersion' -MockWith { throw [LambdaPSTests.Fakes.AccessDeniedException]::new('not authorized to perform lambda:GetRuntimeVersion') }
+
+            # Act
+            $err = { Get-LambdaPSRuntimeAliasArchitecture -RuntimeName 'my-ps' -RuntimeAlias 'default' -Region 'us-east-1' } |
+                Should -Throw -ErrorId 'RuntimeAliasCheckFailed' -PassThru
+
+            # Assert
+            $err.Exception.Message | Should -BeExactly ("Could not read version 'both1' of alias 'default' of runtime 'my-ps' in region 'us-east-1' " +
+                'to check its architecture: not authorized to perform lambda:GetRuntimeVersion. Nothing was packaged or created.')
+            $err.Exception.InnerException | Should -BeOfType ([LambdaPSTests.Fakes.AccessDeniedException])
+        }
+    }
+
     It 'returns an empty array (not $null) when the service reports no architecture' {
         InModuleScope $script:moduleName {
             function Get-LMCRuntimeAlias { param($RuntimeName, $Name, $Region, $ClientConfig, $ErrorAction) }
