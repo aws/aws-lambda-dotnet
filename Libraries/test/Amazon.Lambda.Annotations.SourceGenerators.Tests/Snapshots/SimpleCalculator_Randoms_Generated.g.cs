@@ -50,7 +50,7 @@ namespace TestServerlessApp
         }
 
         /// <summary>
-        /// The generated Lambda function handler for <see cref="Randoms(TestServerlessApp.SimpleCalculator.RandomsInput, Amazon.Lambda.Core.ILambdaContext)"/>
+        /// The generated Lambda function handler for <c>Randoms(TestServerlessApp.SimpleCalculator.RandomsInput, Amazon.Lambda.Core.ILambdaContext)</c>
         /// </summary>
         /// <param name="__input__">The request object that will be processed by the Lambda function handler.</param>
         /// <param name="__context__">The ILambdaContext that provides methods for logging and describing the Lambda environment.</param>

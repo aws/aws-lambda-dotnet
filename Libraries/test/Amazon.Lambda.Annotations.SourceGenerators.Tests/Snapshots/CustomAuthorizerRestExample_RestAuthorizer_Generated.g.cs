@@ -38,7 +38,7 @@ namespace TestServerlessApp
         }
 
         /// <summary>
-        /// The generated Lambda function handler for <see cref="RestAuthorizer(string, Amazon.Lambda.Core.ILambdaContext)"/>
+        /// The generated Lambda function handler for <c>RestAuthorizer(string, Amazon.Lambda.Core.ILambdaContext)</c>
         /// </summary>
         /// <param name="__request__">The API Gateway request object that will be processed by the Lambda function handler.</param>
         /// <param name="__context__">The ILambdaContext that provides methods for logging and describing the Lambda environment.</param>

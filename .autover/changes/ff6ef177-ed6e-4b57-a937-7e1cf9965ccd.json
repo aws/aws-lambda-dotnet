@@ -1,0 +1,11 @@
+{
+  "Projects": [
+    {
+      "Name": "Amazon.Lambda.Annotations",
+      "Type": "Patch",
+      "ChangelogMessages": [
+        "Stop emitting an invalid cref to the Lambda function in the XML documentation comment of the generated handler method, so projects that enable GenerateDocumentationFile no longer get CS1570, CS1574, CS1584 and CS1658 warnings for it."
+      ]
+    }
+  ]
+}

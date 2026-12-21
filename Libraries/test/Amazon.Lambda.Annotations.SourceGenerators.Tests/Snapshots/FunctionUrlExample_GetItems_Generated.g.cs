@@ -39,7 +39,7 @@ namespace TestServerlessApp
         }
 
         /// <summary>
-        /// The generated Lambda function handler for <see cref="GetItems(string, Amazon.Lambda.Core.ILambdaContext)"/>
+        /// The generated Lambda function handler for <c>GetItems(string, Amazon.Lambda.Core.ILambdaContext)</c>
         /// </summary>
         /// <param name="__request__">The Function URL request object that will be processed by the Lambda function handler.</param>
         /// <param name="__context__">The ILambdaContext that provides methods for logging and describing the Lambda environment.</param>

@@ -50,7 +50,7 @@ namespace TestServerlessApp.Sub1
         }
 
         /// <summary>
-        /// The generated Lambda function handler for <see cref="ToUpper(string)"/>
+        /// The generated Lambda function handler for <c>ToUpper(string)</c>
         /// </summary>
         /// <param name="__text__">The request object that will be processed by the Lambda function handler.</param>
         /// <returns>Result of the Lambda function execution</returns>
