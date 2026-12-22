@@ -1,3 +1,10 @@
+## Release 2026-12-22
+
+### Amazon.Lambda.Annotations (2.4.4)
+* Update YamlDotNet to 18.1.2 to address CVE-2026-142212, and handle an empty Description in YAML templates.
+### Amazon.Lambda.TestTool.BlazorTester (0.19.1)
+* Replace the deprecated YamlDotNet.Signed package with YamlDotNet 18.1.2 to address CVE-2026-142212.
+
 ## Release 2026-12-15
 
 ### Amazon.Lambda.PowerShellHost (4.1.2)
