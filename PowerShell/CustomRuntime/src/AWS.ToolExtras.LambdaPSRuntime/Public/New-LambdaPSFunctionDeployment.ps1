@@ -31,7 +31,8 @@ function New-LambdaPSFunctionDeployment {
         that does not offer customer-managed runtimes; a refused or otherwise failed alias read is
         RuntimeAliasCheckFailed, which wraps the service's error. A runtime ARN is not read, so a missing
         runtime is RuntimeAliasNotFound, and a runtime in another account whose owner has not granted
-        lambda:GetRuntimeAlias is RuntimeAliasCheckFailed.
+        lambda:GetRuntimeAlias is RuntimeAliasCheckFailed. If the alias's version can't be read (no
+        lambda:GetRuntimeVersion, for one), the check uses the alias's own architectures, with a warning.
 
         When the function already exists, its code is updated, and then each setting given that
         differs from the function's; when none does, the configuration is not updated. A redeploy

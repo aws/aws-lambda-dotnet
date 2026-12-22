@@ -12,6 +12,8 @@ Describe 'Get-LambdaPSRuntimeAliasArchitecture' -Tag 'Unit' {
         Mock 'Get-LambdaPSClientConfig' -ModuleName $script:moduleName -MockWith {
             [PSCustomObject]@{ ClientAppId = 'AWS.ToolExtras.LambdaPSRuntime#test' }
         }
+        # No test reaches AWS for the alias's version unless it stubs one.
+        Mock 'Get-LMCRuntimeVersion' -ModuleName $script:moduleName -MockWith { throw [LambdaPSTests.Fakes.ResourceNotFoundException]::new('Runtime version does not exist') }
     }
 
     It 'reads the alias with -RuntimeName/-Name and returns its reported architectures' {
@@ -28,6 +30,54 @@ Describe 'Get-LambdaPSRuntimeAliasArchitecture' -Tag 'Unit' {
                 $RuntimeName -eq 'my-ps' -and $Name -eq 'default' -and $Region -eq 'us-east-1' -and
                 $ClientConfig.ClientAppId -eq 'AWS.ToolExtras.LambdaPSRuntime#test'
             }
+        }
+    }
+
+    It 'returns the architectures of the alias''s version over the alias''s own' {
+        InModuleScope $script:moduleName {
+            # Arrange
+            function Get-LMCRuntimeAlias { param($RuntimeName, $Name, $Region, $ClientConfig, $ErrorAction) }
+            Mock 'Get-LMCRuntimeAlias' -MockWith {
+                [PSCustomObject]@{ Name = 'default'; RuntimeVersion = 'both1'; Compatibility = [PSCustomObject]@{ Architectures = @('x86_64') } }
+            }
+            Mock 'Get-LMCRuntimeVersion' -ParameterFilter { $RuntimeName -eq 'my-ps' -and $Name -ceq 'both1' } -MockWith {
+                [PSCustomObject]@{ Name = 'both1'; Compatibility = [PSCustomObject]@{ Architectures = @('x86_64', 'arm64') } }
+            }
+
+            # Act
+            [string[]]$result = Get-LambdaPSRuntimeAliasArchitecture -RuntimeName 'my-ps' -RuntimeAlias 'default' -Region 'us-east-1'
+
+            # Assert
+            $result | Should -Be @('x86_64', 'arm64')
+            Should -Invoke 'Get-LMCRuntimeVersion' -Times 1 -Exactly -ParameterFilter { $Name -ceq 'both1' }
+        }
+    }
+
+    It 'warns <Expected> and returns the alias''s own architectures when the version read <Case>' -ForEach @(
+        @{ Case = 'is refused'; Fault = 'AccessDeniedException'; Expected = 'once' }
+        @{ Case = 'finds no version'; Fault = 'ResourceNotFoundException'; Expected = 'never' }
+    ) {
+        InModuleScope $script:moduleName -Parameters @{ Fault = $Fault; Expected = $Expected } {
+            param($Fault, $Expected)
+            # Arrange
+            function Get-LMCRuntimeAlias { param($RuntimeName, $Name, $Region, $ClientConfig, $ErrorAction) }
+            Mock 'Get-LMCRuntimeAlias' -MockWith {
+                [PSCustomObject]@{ Name = 'default'; RuntimeVersion = 'both1'; Compatibility = [PSCustomObject]@{ Architectures = @('x86_64') } }
+            }
+            $script:versionFault = $Fault
+            Mock 'Get-LMCRuntimeVersion' -MockWith { throw (New-Object "LambdaPSTests.Fakes.$script:versionFault" 'not authorized to perform lambda:GetRuntimeVersion') }
+
+            # Act
+            [string[]]$result = Get-LambdaPSRuntimeAliasArchitecture -RuntimeName 'my-ps' -RuntimeAlias 'default' -Region 'us-east-1' -WarningVariable warnings -WarningAction SilentlyContinue
+
+            # Assert
+            $result | Should -Be @('x86_64')
+            if ($Expected -eq 'once') {
+                @($warnings).Count | Should -Be 1
+                "$($warnings[0])" | Should -BeExactly ("Could not read version 'both1' of alias 'default' (not authorized to perform lambda:GetRuntimeVersion), " +
+                    "so the architecture check uses the alias's own, which can lag its version's.")
+            }
+            else { @($warnings).Count | Should -Be 0 }
         }
     }
 
