@@ -1449,6 +1449,12 @@ namespace Amazon.Lambda.Annotations.SourceGenerator.Writers
         /// <returns></returns>
         private string ExtractCurrentDescriptionSuffix(string templateDescription)
         {
+            // An empty "Description:" in a YAML template is read as null
+            if (string.IsNullOrEmpty(templateDescription))
+            {
+                return string.Empty;
+            }
+
             var startIndex = templateDescription.IndexOf(BASE_DESCRIPTION);
             if (startIndex >= 0)
             {

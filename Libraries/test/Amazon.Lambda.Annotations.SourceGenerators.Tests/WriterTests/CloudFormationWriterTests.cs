@@ -806,7 +806,8 @@ namespace Amazon.Lambda.Annotations.SourceGenerators.Tests.WriterTests
             templateWriter.Parse(mockFileManager.ReadAllText(ServerlessTemplateFilePath));
 
             Assert.True(templateWriter.Exists("Description"));
-            Assert.Equal(expectedDescription, templateWriter.GetToken<string>("Description"));
+            // YamlDotNet reads an empty scalar as null, which is equivalent to a blank description here
+            Assert.Equal(expectedDescription, templateWriter.GetToken<string>("Description") ?? string.Empty);
         }
 
         #endregion
