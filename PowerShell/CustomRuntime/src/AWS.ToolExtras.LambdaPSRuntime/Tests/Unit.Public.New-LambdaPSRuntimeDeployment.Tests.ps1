@@ -537,6 +537,7 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
             Mock 'Get-LMCRuntimeVersion' -ModuleName $script:moduleName -ParameterFilter { $Name -eq 'prod-2' } -MockWith { [PSCustomObject]@{ Name = 'prod-2'; ReleaseNotes = 'pwsh 7.4.999' } }
             { New-LambdaPSRuntimeDeployment -RuntimeName my-ps -PowerShellVersion '7.4.*' -RepositoryName rt -Region us-east-1 -WarningAction SilentlyContinue } |
                 Should -Throw -ErrorId 'PwshReleaseOlderThanAlias,New-LambdaPSRuntimeDeployment'
+            Should -Invoke 'Get-LMCRuntimeVersion' -ModuleName $script:moduleName -Times 1 -Exactly -ParameterFilter { $Name -eq 'prod-2' }
         }
 
         It 'deploys the pinned release when the alias runs a newer release <Case>' -ForEach @(
@@ -1284,7 +1285,7 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
 
             $err.FullyQualifiedErrorId | Should -Be 'RuntimeVersionExists,New-LambdaPSRuntimeDeployment'
             $err.Exception.Message | Should -BeLike "*version 'v1' (CREATING)*"
-            $err.Exception.Message | Should -BeLike "*untouched. It is still being created; check with Get-LMCRuntimeVersion -RuntimeName my-ps -Name v1 -Region us-east-1 -ProfileName 'dev' -ProfileLocation '$credentialFile'. Once it is ACTIVE and its Compatibility.Architectures is 'arm64', and if the alias supports no other architecture (Lambda refuses a move that drops one), point the alias at it with Update-LMCRuntimeAlias -RuntimeName my-ps -Name default -RuntimeVersion v1 -Region us-east-1 -ProfileName 'dev' -ProfileLocation '$credentialFile' (New-LMCRuntimeAlias if the alias does not exist yet)."
+            $err.Exception.Message | Should -BeLike "*untouched. It is still being created; check with Get-LMCRuntimeVersion -RuntimeName my-ps -Name v1 -Region us-east-1 -ProfileName 'dev' -ProfileLocation '$credentialFile'. Once it is ACTIVE and its Compatibility.Architectures is 'arm64', point the alias at it with Update-LMCRuntimeAlias -RuntimeName my-ps -Name default -RuntimeVersion v1 -Region us-east-1 -ProfileName 'dev' -ProfileLocation '$credentialFile' (New-LMCRuntimeAlias if the alias does not exist yet)."
         }
 
         # An alias already on the existing version needs no command; one on another version still gets it.
@@ -1301,6 +1302,7 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
             $err.FullyQualifiedErrorId | Should -Be 'RuntimeVersionExists,New-LambdaPSRuntimeDeployment'
             $err.Exception.Message | Should -BeLike "*untouched. Alias 'default' already points at it."
             $err.Exception.Message | Should -Not -BeLike '*LMCRuntimeAlias*'
+            Should -Invoke 'Get-LMCRuntimeVersion' -ModuleName $script:moduleName -Times 1 -Exactly
         }
 
         It 'names the alias command when the alias points at <Case>' -ForEach @(
@@ -1588,6 +1590,47 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
             # Assert
             $err.Exception.Message | Should -BeLike "*untouched. Alias 'default' cannot be moved to it: Lambda refuses an alias move that drops ``[$Dropped``]. With the new -RuntimeVersion, pass $Keep."
             $err.Exception.Message | Should -Not -BeLike '*run Update-LMCRuntimeAlias*'
+        }
+
+        It 'says the alias cannot be moved to the existing version from the alias''s own architectures when its version cannot be read' {
+            # Arrange
+            Mock 'Get-LMCRuntimeAlias' -ModuleName $script:moduleName -MockWith {
+                [PSCustomObject]@{ Name = 'default'; RuntimeVersion = 'v1'; Compatibility = [PSCustomObject]@{ Architectures = @('x86_64', 'arm64') } }
+            }
+            Mock 'Get-LMCRuntimeVersion' -ModuleName $script:moduleName -ParameterFilter { $Name -ceq 'v1' } -MockWith {
+                throw [LambdaPSTests.Fakes.ServiceException]::new('Rate exceeded', 'ThrottlingException')
+            }
+            Mock 'Get-LMCRuntimeVersion' -ModuleName $script:moduleName -ParameterFilter { $Name -ceq 'v2' } -MockWith {
+                [PSCustomObject]@{ Name = 'v2'; State = 'ACTIVE'; Compatibility = [PSCustomObject]@{ Architectures = @('x86_64') } }
+            }
+
+            # Act
+            $err = { New-LambdaPSRuntimeDeployment @script:splat -Architecture x86_64 } |
+                Should -Throw -ErrorId 'RuntimeVersionExists,New-LambdaPSRuntimeDeployment' -PassThru
+
+            # Assert
+            $err.Exception.Message | Should -BeLike "*untouched. Alias 'default' cannot be moved to it: Lambda refuses an alias move that drops ``[arm64``]. With the new -RuntimeVersion, pass another -RuntimeAlias."
+        }
+
+        It 'says the alias cannot be moved to an existing CREATING version when the alias''s version supports another architecture' {
+            # Arrange
+            Mock 'Get-LMCRuntimeAlias' -ModuleName $script:moduleName -MockWith {
+                [PSCustomObject]@{ Name = 'default'; RuntimeVersion = 'both1'; Compatibility = [PSCustomObject]@{ Architectures = @('x86_64') } }
+            }
+            Mock 'Get-LMCRuntimeVersion' -ModuleName $script:moduleName -ParameterFilter { $Name -ceq 'both1' } -MockWith {
+                [PSCustomObject]@{ Name = 'both1'; State = 'ACTIVE'; Compatibility = [PSCustomObject]@{ Architectures = @('x86_64', 'arm64') } }
+            }
+            Mock 'Get-LMCRuntimeVersion' -ModuleName $script:moduleName -ParameterFilter { $Name -ceq 'v2' } -MockWith {
+                [PSCustomObject]@{ Name = 'v2'; State = 'CREATING'; Compatibility = [PSCustomObject]@{ Architectures = @() } }
+            }
+
+            # Act
+            $err = { New-LambdaPSRuntimeDeployment @script:splat -Architecture x86_64 } |
+                Should -Throw -ErrorId 'RuntimeVersionExists,New-LambdaPSRuntimeDeployment' -PassThru
+
+            # Assert
+            $err.Exception.Message | Should -BeLike "*untouched. It is still being created, and alias 'default' cannot be moved to it: Lambda refuses an alias move that drops ``[arm64``]. With the new -RuntimeVersion, pass another -RuntimeAlias."
+            $err.Exception.Message | Should -Not -BeLike '*Update-LMCRuntimeAlias*'
         }
 
         # The advised command points the alias at the existing version, so the check is about that version's
