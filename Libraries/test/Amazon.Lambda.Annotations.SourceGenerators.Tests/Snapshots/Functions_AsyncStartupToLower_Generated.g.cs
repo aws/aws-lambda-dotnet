@@ -23,7 +23,7 @@ namespace TestServerlessApp.Sub1
     [global::System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     public class FunctionsZipOutput_ToLower_Generated
     {
-        private readonly ServiceProvider serviceProvider;
+        private readonly IServiceProvider serviceProvider;
 
         /// <summary>
         /// Default constructor. This constructor is used by Lambda to construct the instance. When invoked in a Lambda environment
