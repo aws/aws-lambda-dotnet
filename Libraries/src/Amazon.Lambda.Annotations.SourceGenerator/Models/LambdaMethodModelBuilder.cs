@@ -16,7 +16,7 @@ namespace Amazon.Lambda.Annotations.SourceGenerator.Models
         {
             var model = new LambdaMethodModel
             {
-                ReturnType = TypeModelBuilder.Build(lambdaMethodSymbol.ReturnType, context),
+                ReturnType = TypeModelBuilder.Build(lambdaMethodSymbol.ReturnType, context, lambdaMethodSymbol.ContainingNamespace),
                 ReturnsVoid = lambdaMethodSymbol.ReturnsVoid,
                 ReturnsVoidTask = lambdaMethodSymbol.ReturnType.Equals(context.Compilation.GetTypeByMetadataName("System.Threading.Tasks.Task"), SymbolEqualityComparer.Default),
                 ReturnsGenericTask = (lambdaMethodSymbol.ReturnType.BaseType?.Equals(context.Compilation.GetTypeByMetadataName("System.Threading.Tasks.Task"), SymbolEqualityComparer.Default)).GetValueOrDefault(),
