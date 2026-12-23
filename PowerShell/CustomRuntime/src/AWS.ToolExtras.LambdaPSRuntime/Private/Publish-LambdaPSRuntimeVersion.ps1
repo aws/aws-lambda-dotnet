@@ -111,10 +111,11 @@ function Publish-LambdaPSRuntimeVersion {
         catch {
             if (-not (Test-LambdaPSServiceError -ErrorRecord $_ -ErrorCode 'ResourceConflictException')) {
                 $serviceText = $_.Exception.Message.Trim()
-                if ($serviceText -notmatch '[.!?]["'')\]]*\z') { $serviceText += '.' }
+                if ($serviceText -and $serviceText -notmatch '[.!?]["'')\]]*\z') { $serviceText += '.' }
+                $serviceDetail = if ($serviceText) { ": $serviceText" } else { '.' }
                 throw [System.Management.Automation.ErrorRecord]::new(
                     [System.InvalidOperationException]::new(
-                        ("Could not create runtime '$RuntimeName' in region '$Region': $serviceText " +
+                        ("Could not create runtime '$RuntimeName' in region '$Region'$serviceDetail " +
                          "The image is pushed as '$ImageUri'; fix the cause and run again without -RuntimeVersion, or with a new one."), $_.Exception),
                     'RuntimeCreateFailed', [System.Management.Automation.ErrorCategory]::InvalidOperation, $RuntimeName)
             }

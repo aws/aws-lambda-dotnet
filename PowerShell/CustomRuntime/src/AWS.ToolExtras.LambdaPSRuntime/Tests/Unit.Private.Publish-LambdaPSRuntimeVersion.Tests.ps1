@@ -56,9 +56,7 @@ Describe 'Publish-LambdaPSRuntimeVersion' -Tag 'Unit' {
 
     # The orchestrator discards the seam's result with '$null =', so a version that settled to FAILED
     # must THROW: returning it would let the alias be pointed at it and the deploy reported as a
-    # success, and every invoke of the resulting function would fail. FAILED is
-    # easy to hit: Lambda pulls by digest and rejects an OCI manifest, which recent BuildKit produces
-    # by default.
+    # success, and every invoke of the resulting function would fail.
     It 'throws RuntimeVersionNotActive when the version settles to FAILED instead of returning it' {
         InModuleScope $script:moduleName {
             function New-LMCRuntime { param($Name, $Region, $ClientConfig, $ErrorAction) }
@@ -399,6 +397,18 @@ Describe 'Publish-LambdaPSRuntimeVersion' -Tag 'Unit' {
             $err.Exception.InnerException | Should -BeOfType ([LambdaPSTests.Fakes.AccessDeniedException])
             $err.Exception.Message | Should -BeLike "Could not create runtime 'my-ps' in region 'us-east-1': not authorized*. The image is pushed as 'rt@sha256:abc'; fix the cause and run again without -RuntimeVersion, or with a new one."
             Should -Invoke 'New-LMCRuntimeVersion' -Times 0 -Exactly
+        }
+    }
+
+    It 'throws RuntimeCreateFailed without an empty service detail when New-LMCRuntime fails with no message' {
+        InModuleScope $script:moduleName {
+            function New-LMCRuntime { param($Name, $Region, $ClientConfig, $ErrorAction) }
+            function Get-LMCRuntime { param($RuntimeName, $Region, $ClientConfig, $ErrorAction) }
+            Mock 'Get-LMCRuntime' -MockWith { throw [LambdaPSTests.Fakes.ResourceNotFoundException]::new('Runtime does not exist') }
+            Mock 'New-LMCRuntime' -MockWith { throw [LambdaPSTests.Fakes.AccessDeniedException]::new('') }
+
+            { Publish-LambdaPSRuntimeVersion -RuntimeName 'my-ps' -ImageUri 'rt@sha256:abc' -RuntimeVersion 'v1' -Architecture x86_64 -Region 'us-east-1' } |
+                Should -Throw -ErrorId 'RuntimeCreateFailed' -ExpectedMessage "Could not create runtime 'my-ps' in region 'us-east-1'. The image is pushed as 'rt@sha256:abc';*"
         }
     }
 
