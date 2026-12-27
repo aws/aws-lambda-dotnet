@@ -31,6 +31,7 @@ is called `LambdaEntryPoint`. The base class is determined based on where the La
 | API Gateway HTTP API Payload 1.0 | APIGatewayProxyFunction |
 | API Gateway HTTP API Payload 2.0 | APIGatewayHttpApiV2ProxyFunction |
 | Application Load Balancer | ApplicationLoadBalancerFunction |
+| VPC Lattice (V2 event structure) | VPCLatticeFunction |
 
 **Note:** HTTP API default to payload 2.0 so unless 1.0 is explicitly set the base class should be APIGatewayHttpApiV2ProxyFunction.
 

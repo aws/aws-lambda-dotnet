@@ -1,0 +1,25 @@
+{
+  "Projects": [
+    {
+      "Name": "Amazon.Lambda.VPCLatticeEvents",
+      "Type": "Minor",
+      "ChangelogMessages": [
+        "Initial release. Add VPCLatticeRequest (V2 event structure), VPCLatticeV1Request and VPCLatticeResponse types for Lambda functions that are targets of an Amazon VPC Lattice target group."
+      ]
+    },
+    {
+      "Name": "Amazon.Lambda.AspNetCoreServer",
+      "Type": "Minor",
+      "ChangelogMessages": [
+        "Add VPCLatticeFunction and VPCLatticeFunction<TStartup> base classes for hosting ASP.NET Core applications as Amazon VPC Lattice Lambda targets using the V2 event structure, including caller identity claims from the request context."
+      ]
+    },
+    {
+      "Name": "Amazon.Lambda.AspNetCoreServer.Hosting",
+      "Type": "Minor",
+      "ChangelogMessages": [
+        "Add LambdaEventSource.VPCLattice so Minimal API applications can be hosted as Amazon VPC Lattice Lambda targets using the V2 event structure."
+      ]
+    }
+  ]
+}

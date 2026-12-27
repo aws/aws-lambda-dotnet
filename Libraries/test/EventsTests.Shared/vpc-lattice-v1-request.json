@@ -1,0 +1,14 @@
+{
+  "raw_path": "/orders?status=open&status=closed",
+  "method": "POST",
+  "headers": {
+    "host": "orders.vpc-lattice-svcs.us-east-1.on.aws",
+    "x-forwarded-for": "72.21.198.66",
+    "header1": "value1, value2"
+  },
+  "query_string_parameters": {
+    "status": "closed"
+  },
+  "body": "request-body",
+  "is_base64_encoded": true
+}

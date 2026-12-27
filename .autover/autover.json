@@ -16,6 +16,10 @@
       "Path": "Libraries/src/Amazon.Lambda.ApplicationLoadBalancerEvents/Amazon.Lambda.ApplicationLoadBalancerEvents.csproj"
     },
     {
+      "Name": "Amazon.Lambda.VPCLatticeEvents",
+      "Path": "Libraries/src/Amazon.Lambda.VPCLatticeEvents/Amazon.Lambda.VPCLatticeEvents.csproj"
+    },
+    {
       "Name": "Amazon.Lambda.AspNetCoreServer",
       "Path": "Libraries/src/Amazon.Lambda.AspNetCoreServer/Amazon.Lambda.AspNetCoreServer.csproj"
     },
