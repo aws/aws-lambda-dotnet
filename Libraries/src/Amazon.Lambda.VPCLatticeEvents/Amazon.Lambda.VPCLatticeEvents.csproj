@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <Import Project="..\..\..\buildtools\common.props" />
+
+    <PropertyGroup>
+        <TargetFrameworks>$(DefaultPackageTargets)</TargetFrameworks>
+        <Description>Amazon Lambda .NET Core support - VPC Lattice package.</Description>
+        <AssemblyTitle>Amazon.Lambda.VPCLatticeEvents</AssemblyTitle>
+        <Version>1.0.0</Version>
+        <AssemblyName>Amazon.Lambda.VPCLatticeEvents</AssemblyName>
+        <PackageId>Amazon.Lambda.VPCLatticeEvents</PackageId>
+        <PackageTags>AWS;Amazon;Lambda</PackageTags>
+        <PackageReadmeFile>README.md</PackageReadmeFile>
+      <!--
+      Disabling the EOL check because when we remove support in our libraries is a different and slower cycle then the framework's cycle.
+      We need to be confident there is no longer a critical mass of customers still using the framework version and we need to be
+      ready to make a major version release of our libraries.
+      -->
+      <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    </PropertyGroup>
+
+    <ItemGroup>
+      <None Include="README.md" Pack="true" PackagePath="\" />
+    </ItemGroup>
+
+  <PropertyGroup>
+    <WarningsAsErrors>IL2026,IL2067,IL2075</WarningsAsErrors>
+    <IsTrimmable>true</IsTrimmable>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+	</PropertyGroup>
+</Project>

@@ -11,6 +11,9 @@
   <ItemGroup>
     <Content Include="$(MSBuildThisFileDirectory)alb-request-multi-value.json" />
     <Content Include="$(MSBuildThisFileDirectory)alb-request-single-value.json" />
+    <Content Include="$(MSBuildThisFileDirectory)vpc-lattice-v1-request.json" />
+    <Content Include="$(MSBuildThisFileDirectory)vpc-lattice-v2-request.json" />
+    <Content Include="$(MSBuildThisFileDirectory)vpc-lattice-response.json" />
     <Content Include="$(MSBuildThisFileDirectory)amazonmq-rabbitmq.json" />
     <Content Include="$(MSBuildThisFileDirectory)appsync-event-iam-authorizer.json" />
     <Content Include="$(MSBuildThisFileDirectory)appsync-event-lambda-authorizer-request.json" />

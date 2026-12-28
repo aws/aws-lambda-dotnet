@@ -26,6 +26,7 @@ using Amazon.Lambda.Serialization.Json;
 using Amazon.Lambda.SimpleEmailEvents;
 using Amazon.Lambda.SNSEvents;
 using Amazon.Lambda.SQSEvents;
+using Amazon.Lambda.VPCLatticeEvents;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Newtonsoft.Json.Serialization;
@@ -2287,6 +2288,97 @@ namespace Amazon.Lambda.Tests
             }
         }
 
+
+        [Theory]
+        [InlineData(typeof(JsonSerializer))]
+        [InlineData(typeof(Amazon.Lambda.Serialization.SystemTextJson.LambdaJsonSerializer))]
+        [InlineData(typeof(Amazon.Lambda.Serialization.SystemTextJson.DefaultLambdaJsonSerializer))]
+        public void VPCLatticeV2RequestTest(Type serializerType)
+        {
+            var serializer = Activator.CreateInstance(serializerType) as ILambdaSerializer;
+            using (var fileStream = LoadJsonTestFile("vpc-lattice-v2-request.json"))
+            {
+                var evnt = serializer.Deserialize<VPCLatticeRequest>(fileStream);
+
+                Assert.Equal("2.0", evnt.Version);
+                Assert.Equal("/api/resourcepath", evnt.Path);
+                Assert.Equal("GET", evnt.Method);
+                Assert.False(evnt.IsBase64Encoded);
+                Assert.Equal("72.21.198.66", evnt.Headers["x-forwarded-for"][0]);
+
+                var requestContext = evnt.RequestContext;
+                Assert.Equal("arn:aws:vpc-lattice:us-east-1:123456789012:servicenetwork/sn-0bf3f2882e9cc805a", requestContext.ServiceNetworkArn);
+                Assert.Equal("arn:aws:vpc-lattice:us-east-1:123456789012:service/svc-0a40eebed65f8d69c", requestContext.ServiceArn);
+                Assert.Equal("arn:aws:vpc-lattice:us-east-1:123456789012:targetgroup/tg-6d0ecf831eec9f09", requestContext.TargetGroupArn);
+                Assert.Equal("us-east-1", requestContext.Region);
+                Assert.Equal("1690497599177430", requestContext.TimeEpoch);
+
+                var identity = requestContext.Identity;
+                Assert.Equal("arn:aws:ec2:us-east-1:123456789012:vpc/vpc-0b8276c84697e7339", identity.SourceVpcArn);
+                Assert.Equal("AWS_IAM", identity.Type);
+                Assert.Equal("arn:aws:iam::123456789012:assumed-role/my-role/my-session", identity.Principal);
+                Assert.Equal("o-50dc6c495c0c9188", identity.PrincipalOrgID);
+                Assert.Equal("i-0c7de02a688bde9f7", identity.SessionName);
+            }
+        }
+
+        [Theory]
+        [InlineData(typeof(JsonSerializer))]
+        [InlineData(typeof(Amazon.Lambda.Serialization.SystemTextJson.LambdaJsonSerializer))]
+        [InlineData(typeof(Amazon.Lambda.Serialization.SystemTextJson.DefaultLambdaJsonSerializer))]
+        public void VPCLatticeV1RequestTest(Type serializerType)
+        {
+            var serializer = Activator.CreateInstance(serializerType) as ILambdaSerializer;
+            using (var fileStream = LoadJsonTestFile("vpc-lattice-v1-request.json"))
+            {
+                var evnt = serializer.Deserialize<VPCLatticeV1Request>(fileStream);
+
+                Assert.Equal("/orders?status=open&status=closed", evnt.RawPath);
+                Assert.Equal("POST", evnt.Method);
+                Assert.Equal("request-body", evnt.Body);
+                Assert.True(evnt.IsBase64Encoded);
+                Assert.Equal("value1, value2", evnt.Headers["header1"]);
+                Assert.Equal("closed", evnt.QueryStringParameters["status"]);
+            }
+        }
+
+        [Theory]
+        [InlineData(typeof(JsonSerializer))]
+        [InlineData(typeof(Amazon.Lambda.Serialization.SystemTextJson.LambdaJsonSerializer))]
+        [InlineData(typeof(Amazon.Lambda.Serialization.SystemTextJson.DefaultLambdaJsonSerializer))]
+        public void VPCLatticeResponseTest(Type serializerType)
+        {
+            var serializer = Activator.CreateInstance(serializerType) as ILambdaSerializer;
+
+            var response = new VPCLatticeResponse()
+            {
+                Headers = new Dictionary<string, string>
+                {
+                    {"Content-Type", "application/json"},
+                    {"Set-cookie", "cookies"}
+                },
+                IsBase64Encoded = false,
+                Body = "Hello from Lambda",
+                StatusCode = 200
+            };
+
+            string serializedJson;
+            using (MemoryStream stream = new MemoryStream())
+            {
+                serializer.Serialize(response, stream);
+
+                stream.Position = 0;
+                serializedJson = Encoding.UTF8.GetString(stream.ToArray());
+            }
+
+            var root = Newtonsoft.Json.JsonConvert.DeserializeObject(serializedJson) as JObject;
+
+            Assert.Equal("application/json", root["headers"]["Content-Type"]);
+            Assert.Equal("cookies", root["headers"]["Set-cookie"]);
+            Assert.False((bool)root["isBase64Encoded"]);
+            Assert.Equal("Hello from Lambda", (string)root["body"]);
+            Assert.Equal(200, (int)root["statusCode"]);
+        }
 
         [Theory]
         [InlineData(typeof(JsonSerializer))]

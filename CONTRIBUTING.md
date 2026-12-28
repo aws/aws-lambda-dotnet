@@ -77,6 +77,7 @@ The available projects are:
 * Amazon.Lambda.Annotations
 * Amazon.Lambda.APIGatewayEvents
 * Amazon.Lambda.ApplicationLoadBalancerEvents
+* Amazon.Lambda.VPCLatticeEvents
 * Amazon.Lambda.AspNetCoreServer
 * Amazon.Lambda.AspNetCoreServer.Hosting
 * Amazon.Lambda.CloudWatchEvents

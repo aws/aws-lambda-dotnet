@@ -32,7 +32,12 @@ namespace Microsoft.Extensions.DependencyInjection
         /// <summary>
         /// API Gateway WebSocket API
         /// </summary>
-        WebsocketApi
+        WebsocketApi,
+
+        /// <summary>
+        /// Amazon VPC Lattice target group using the V2 Lambda event structure
+        /// </summary>
+        VPCLattice
     }
 
     /// <summary>
@@ -173,6 +178,7 @@ namespace Microsoft.Extensions.DependencyInjection
                 LambdaEventSource.RestApi => typeof(APIGatewayRestApiLambdaRuntimeSupportServer),
                 LambdaEventSource.ApplicationLoadBalancer => typeof(ApplicationLoadBalancerLambdaRuntimeSupportServer),
                 LambdaEventSource.WebsocketApi => typeof(APIGatewayWebsocketApiLambdaRuntimeSupportServer),
+                LambdaEventSource.VPCLattice => typeof(VPCLatticeLambdaRuntimeSupportServer),
                 _ => throw new ArgumentException($"Event source type {eventSource} unknown")
             };
 

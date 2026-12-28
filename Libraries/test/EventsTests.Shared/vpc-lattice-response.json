@@ -1,0 +1,9 @@
+{
+  "statusCode": 200,
+  "headers": {
+    "Content-Type": "application/json",
+    "Set-cookie": "cookies"
+  },
+  "body": "Hello from Lambda",
+  "isBase64Encoded": false
+}

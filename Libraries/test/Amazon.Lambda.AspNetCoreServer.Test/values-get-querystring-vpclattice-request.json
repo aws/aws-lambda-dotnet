@@ -1,0 +1,50 @@
+{
+  "version": "2.0",
+  "method": "GET",
+  "path": "/api/querystring?firstName=Lewis&lastName=Meriwether&mv-test=value1&mv-test=value2",
+  "headers": {
+    "accept": [
+      "text/html"
+    ],
+    "content-type": [
+      "text/plain"
+    ],
+    "host": [
+      "orders-0a40eebed65f8d69c.vpc-lattice-svcs.us-east-1.on.aws"
+    ],
+    "user-agent": [
+      "test"
+    ],
+    "x-forwarded-for": [
+      "72.21.198.66"
+    ]
+  },
+  "queryStringParameters": {
+    "firstName": [
+      "Lewis"
+    ],
+    "lastName": [
+      "Meriwether"
+    ],
+    "mv-test": [
+      "value1",
+      "value2"
+    ]
+  },
+  "body": null,
+  "isBase64Encoded": false,
+  "requestContext": {
+    "serviceNetworkArn": "arn:aws:vpc-lattice:us-east-1:123456789012:servicenetwork/sn-0bf3f2882e9cc805a",
+    "serviceArn": "arn:aws:vpc-lattice:us-east-1:123456789012:service/svc-0a40eebed65f8d69c",
+    "targetGroupArn": "arn:aws:vpc-lattice:us-east-1:123456789012:targetgroup/tg-6d0ecf831eec9f09",
+    "identity": {
+      "sourceVpcArn": "arn:aws:ec2:us-east-1:123456789012:vpc/vpc-0b8276c84697e7339",
+      "type": "AWS_IAM",
+      "principal": "arn:aws:iam::123456789012:assumed-role/my-role/my-session",
+      "principalOrgID": "o-50dc6c495c0c9188",
+      "sessionName": "i-0c7de02a688bde9f7"
+    },
+    "region": "us-east-1",
+    "timeEpoch": "1690497599177430"
+  }
+}
