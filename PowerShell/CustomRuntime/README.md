@@ -204,8 +204,8 @@ Update-LMCRuntimeAlias -RuntimeName my-powershell-runtime -Name default `
 A function can bind to a runtime in another account of the same Region. The runtime's owner grants the
 function's account `lambda:GetRuntimeAlias` (the deploy reads the alias) and
 `lambda:AssociateRuntimeAlias` (Lambda binds the function) on the runtime's aliases, and
-`lambda:GetRuntimeVersion` on its versions (the deploy reads the architecture of the alias's version, else
-the alias's own, with a warning). `lambda:GetRuntimeVersion` also shows the other account each version's
+`lambda:GetRuntimeVersion` on its versions (the deploy reads the architecture of the alias's
+version). `lambda:GetRuntimeVersion` also shows the other account each version's
 image URI, which names the owner's repository and image digest. Without it, the deploy uses the alias's own
 architectures and warns. The policy goes on the runtime ARN, not an alias
 ARN, and replaces any policy the runtime already has:
