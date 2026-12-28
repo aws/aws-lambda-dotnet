@@ -3,8 +3,8 @@ function Build-LambdaPSRuntimeImage {
     .SYNOPSIS
         Builds a runtime-image or container-function project into a Docker Schema 2 image.
     .DESCRIPTION
-        Wraps 'docker buildx build' so callers never have to remember the fragile flags required to
-        produce a Lambda-compatible Docker v2 Schema 2 image. It builds a project with a Dockerfile (a
+        Wraps 'docker buildx build' so callers never have to remember the fragile flags that
+        produce a single Docker v2 Schema 2 image. It builds a project with a Dockerfile (a
         runtime image from New-LambdaPSRuntimeProject, or a container-image function from
         New-LambdaPSFunctionProject -Target Container) with provenance and SBOM attestations disabled
         and OCI media types turned off, and either loads the image locally or pushes it.
@@ -241,7 +241,7 @@ function Build-LambdaPSRuntimeImage {
         if ($Pull) { $dockerArgs.Add('--pull') }
         if ($push) {
             # Direct single-step push: type=image + oci-mediatypes=false pushes a Docker v2
-            # Schema 2 manifest straight to the registry (the CMR-required format).
+            # Schema 2 manifest straight to the registry.
             $dockerArgs.Add('--output')
             $dockerArgs.Add('type=image,oci-mediatypes=false,push=true')
             # buildx records the pushed manifest's digest here, so the caller can refer to exactly the

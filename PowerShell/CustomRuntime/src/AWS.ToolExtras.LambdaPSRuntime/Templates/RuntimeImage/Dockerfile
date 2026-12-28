@@ -14,8 +14,8 @@
 # openssl-libs, krb5-libs, ...) are present, unlike the layer and self-contained .zip
 # targets.
 #
-# Lambda requires a runtime image as a Docker v2 Schema 2 manifest, not OCI
-# (built with --provenance=false + oci-mediatypes=false; see Build-LambdaPSRuntimeImage).
+# The image is built as a single Docker v2 Schema 2 manifest
+# (--provenance=false + oci-mediatypes=false; see Build-LambdaPSRuntimeImage).
 ARG PWSH_VERSION=__PWSH_VERSION__
 ARG PWSH_ARM64_SHA256=__PWSH_ARM64_SHA256__
 # The fingerprint of Microsoft's package signing key ("Microsoft (Release signing)"), which signs

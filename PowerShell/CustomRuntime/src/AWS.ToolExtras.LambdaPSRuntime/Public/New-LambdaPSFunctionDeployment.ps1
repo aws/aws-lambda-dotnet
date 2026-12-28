@@ -21,17 +21,18 @@ function New-LambdaPSFunctionDeployment {
         follows runtime updates without redeploying.
 
         The AWS calls are made with AWS.Tools cmdlets. Read-only: Get-LMCRuntime (not for a runtime ARN),
-        Get-LMCRuntimeAlias and Get-LMFunctionConfiguration. State-changing: Publish-LMFunction, or Update-LMFunctionCode and
+        Get-LMCRuntimeAlias, Get-LMCRuntimeVersion and Get-LMFunctionConfiguration. State-changing: Publish-LMFunction, or Update-LMFunctionCode and
         Update-LMFunctionConfiguration when the function already exists.
 
-        Before packaging, the runtime and its alias are read to check the function's architecture
+        Before packaging, the runtime, its alias and the alias's version are read to check the function's architecture
         against the runtime's (see -Architecture). A missing runtime (RuntimeArnNotFound) or alias
         (RuntimeAliasNotFound), or an alias scheduled for deletion (RuntimeAliasPendingDeletion), is also
         caught here, rather than producing a function that fails on every invoke. A refused runtime read is RuntimeServiceAccessDenied, which also covers a region
         that does not offer customer-managed runtimes; a refused or otherwise failed alias read is
         RuntimeAliasCheckFailed, which wraps the service's error. A runtime ARN is not read, so a missing
         runtime is RuntimeAliasNotFound, and a runtime in another account whose owner has not granted
-        lambda:GetRuntimeAlias is RuntimeAliasCheckFailed.
+        lambda:GetRuntimeAlias is RuntimeAliasCheckFailed. If the alias's version can't be read (no
+        lambda:GetRuntimeVersion, for one), the check uses the alias's own architectures, with a warning.
 
         When the function already exists, its code is updated, and then each setting given that
         differs from the function's; when none does, the configuration is not updated. A redeploy
