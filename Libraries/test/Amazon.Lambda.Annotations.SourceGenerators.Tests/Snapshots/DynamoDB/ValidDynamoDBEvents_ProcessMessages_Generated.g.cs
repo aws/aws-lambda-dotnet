@@ -38,7 +38,7 @@ namespace TestServerlessApp.DynamoDBEventExamples
         }
 
         /// <summary>
-        /// The generated Lambda function handler for <see cref="ProcessMessages(Amazon.Lambda.DynamoDBEvents.DynamoDBEvent)"/>
+        /// The generated Lambda function handler for <c>ProcessMessages(Amazon.Lambda.DynamoDBEvents.DynamoDBEvent)</c>
         /// </summary>
         /// <param name="__evnt__">The request object that will be processed by the Lambda function handler.</param>
         /// <returns>Result of the Lambda function execution</returns>

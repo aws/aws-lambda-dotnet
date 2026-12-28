@@ -50,7 +50,7 @@ namespace TestServerlessApp
         }
 
         /// <summary>
-        /// The generated Lambda function handler for <see cref="Pi(TestServerlessApp.Services.ISimpleCalculatorService)"/>
+        /// The generated Lambda function handler for <c>Pi(TestServerlessApp.Services.ISimpleCalculatorService)</c>
         /// </summary>
         /// <returns>Result of the Lambda function execution</returns>
         [global::System.CodeDom.Compiler.GeneratedCode("Amazon.Lambda.Annotations.SourceGenerator", "{ANNOTATIONS_ASSEMBLY_VERSION}")]

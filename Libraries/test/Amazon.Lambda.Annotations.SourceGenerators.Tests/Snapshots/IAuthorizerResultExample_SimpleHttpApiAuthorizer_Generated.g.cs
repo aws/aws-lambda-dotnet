@@ -39,7 +39,7 @@ namespace TestServerlessApp
         }
 
         /// <summary>
-        /// The generated Lambda function handler for <see cref="SimpleHttpApiAuthorizer(string, Amazon.Lambda.Core.ILambdaContext)"/>
+        /// The generated Lambda function handler for <c>SimpleHttpApiAuthorizer(string, Amazon.Lambda.Core.ILambdaContext)</c>
         /// </summary>
         /// <param name="__request__">The API Gateway authorizer request object that will be processed by the Lambda function handler.</param>
         /// <param name="__context__">The ILambdaContext that provides methods for logging and describing the Lambda environment.</param>

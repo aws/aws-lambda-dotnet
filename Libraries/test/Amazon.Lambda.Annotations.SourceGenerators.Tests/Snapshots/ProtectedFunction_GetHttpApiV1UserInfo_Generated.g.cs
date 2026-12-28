@@ -38,7 +38,7 @@ namespace TestCustomAuthorizerApp
         }
 
         /// <summary>
-        /// The generated Lambda function handler for <see cref="GetHttpApiV1UserInfo(string, string, string, Amazon.Lambda.Core.ILambdaContext)"/>
+        /// The generated Lambda function handler for <c>GetHttpApiV1UserInfo(string, string, string, Amazon.Lambda.Core.ILambdaContext)</c>
         /// </summary>
         /// <param name="__request__">The API Gateway request object that will be processed by the Lambda function handler.</param>
         /// <param name="__context__">The ILambdaContext that provides methods for logging and describing the Lambda environment.</param>

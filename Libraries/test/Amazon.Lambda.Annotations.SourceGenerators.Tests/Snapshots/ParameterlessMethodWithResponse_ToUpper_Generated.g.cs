@@ -38,7 +38,7 @@ namespace TestServerlessApp
         }
 
         /// <summary>
-        /// The generated Lambda function handler for <see cref="NoParameterWithResponse"/>
+        /// The generated Lambda function handler for <c>NoParameterWithResponse</c>
         /// </summary>
         /// <returns>Result of the Lambda function execution</returns>
         [global::System.CodeDom.Compiler.GeneratedCode("Amazon.Lambda.Annotations.SourceGenerator", "{ANNOTATIONS_ASSEMBLY_VERSION}")]

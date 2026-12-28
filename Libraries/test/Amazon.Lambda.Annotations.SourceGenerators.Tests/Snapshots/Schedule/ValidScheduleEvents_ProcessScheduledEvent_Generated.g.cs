@@ -38,7 +38,7 @@ namespace TestServerlessApp.ScheduleEventExamples
         }
 
         /// <summary>
-        /// The generated Lambda function handler for <see cref="ProcessScheduledEvent(Amazon.Lambda.CloudWatchEvents.ScheduledEvents.ScheduledEvent)"/>
+        /// The generated Lambda function handler for <c>ProcessScheduledEvent(Amazon.Lambda.CloudWatchEvents.ScheduledEvents.ScheduledEvent)</c>
         /// </summary>
         /// <param name="__evnt__">The request object that will be processed by the Lambda function handler.</param>
         /// <returns>Result of the Lambda function execution</returns>

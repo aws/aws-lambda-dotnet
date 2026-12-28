@@ -39,7 +39,7 @@ namespace TestServerlessApp.DurableExecutionExamples
         }
 
         /// <summary>
-        /// The generated Lambda function handler for <see cref="ProcessOrder(string, Amazon.Lambda.DurableExecution.IDurableContext)"/>
+        /// The generated Lambda function handler for <c>ProcessOrder(string, Amazon.Lambda.DurableExecution.IDurableContext)</c>
         /// </summary>
         /// <param name="__request__">The durable execution service envelope that will be processed by the Lambda function handler.</param>
         /// <param name="__context__">The ILambdaContext that provides methods for logging and describing the Lambda environment.</param>
