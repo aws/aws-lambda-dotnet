@@ -683,8 +683,9 @@ function New-LambdaPSRuntimeDeployment {
                     # Version names are case-sensitive.
                     $info.OnVersion = [string]$alias.RuntimeVersion -ceq $RuntimeVersion
                     if (-not $info.OnVersion) {
-                        [string[]]$architecture = try { (& $getAliasArchitecture $alias).Architecture } catch { Get-LambdaPSReportedArchitecture -Compatibility $alias.Compatibility }
-                        $info.Architecture = $architecture
+                        # Assigned inside the try: a try statement's output would turn an empty array into $null.
+                        try { $info.Architecture = (& $getAliasArchitecture $alias).Architecture }
+                        catch { $info.Architecture = Get-LambdaPSReportedArchitecture -Compatibility $alias.Compatibility }
                     }
                 }
                 catch { Write-Verbose "Could not read alias '$RuntimeAlias' for the advice: $($_.Exception.Message)" }

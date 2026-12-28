@@ -1654,6 +1654,30 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
             @($warnings).Count | Should -Be 0
         }
 
+        It 'gives the alias commands for an existing <State> version when neither the alias nor its version reports an architecture' -ForEach @(
+            @{ State = 'ACTIVE'; Expected = '*run Update-LMCRuntimeAlias -RuntimeName my-ps -Name default -RuntimeVersion v2*' }
+            @{ State = 'CREATING'; Expected = '*It is still being created; check with Get-LMCRuntimeVersion*' }
+        ) {
+            # Arrange
+            Mock 'Get-LMCRuntimeAlias' -ModuleName $script:moduleName -MockWith {
+                [PSCustomObject]@{ Name = 'default'; RuntimeVersion = 'v1'; Compatibility = [PSCustomObject]@{ Architectures = @() } }
+            }
+            Mock 'Get-LMCRuntimeVersion' -ModuleName $script:moduleName -ParameterFilter { $Name -ceq 'v1' } -MockWith {
+                [PSCustomObject]@{ Name = 'v1'; State = 'ACTIVE'; Compatibility = [PSCustomObject]@{ Architectures = @() } }
+            }
+            Mock 'Get-LMCRuntimeVersion' -ModuleName $script:moduleName -ParameterFilter { $Name -ceq 'v2' } -MockWith {
+                [PSCustomObject]@{ Name = 'v2'; State = $State; Compatibility = [PSCustomObject]@{ Architectures = @('x86_64') } }
+            }
+
+            # Act
+            $err = { New-LambdaPSRuntimeDeployment @script:splat -Architecture x86_64 } |
+                Should -Throw -ErrorId 'RuntimeVersionExists,New-LambdaPSRuntimeDeployment' -PassThru
+
+            # Assert
+            $err.Exception.Message | Should -BeLike $Expected
+            $err.Exception.Message | Should -Not -BeLike '*cannot be moved to it*'
+        }
+
         It 'gives the Update-LMCRuntimeAlias advice when <Case>' -ForEach @(
             @{ Case = 'the alias is on the same architecture'; Alias = 'same' }
             @{ Case = 'the alias does not exist'; Alias = 'missing' }

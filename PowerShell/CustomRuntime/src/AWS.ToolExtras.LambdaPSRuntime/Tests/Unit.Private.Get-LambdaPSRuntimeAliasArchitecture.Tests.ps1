@@ -54,18 +54,21 @@ Describe 'Get-LambdaPSRuntimeAliasArchitecture' -Tag 'Unit' {
     }
 
     It 'warns <Expected> and returns the alias''s own architectures when the version read <Case>' -ForEach @(
-        @{ Case = 'is refused'; Fault = 'AccessDeniedException'; Expected = 'once' }
-        @{ Case = 'finds no version'; Fault = 'ResourceNotFoundException'; Expected = 'never' }
+        @{ Case = 'is refused'; Fault = 'AccessDeniedException'; Message = 'not authorized to perform lambda:GetRuntimeVersion'; Expected = 'once' }
+        @{ Case = 'is refused with no message'; Fault = 'AccessDeniedException'; Message = ''; Expected = 'once' }
+        @{ Case = 'finds no version'; Fault = 'ResourceNotFoundException'; Message = 'not found'; Expected = 'never' }
     ) {
-        InModuleScope $script:moduleName -Parameters @{ Fault = $Fault; Expected = $Expected } {
-            param($Fault, $Expected)
+        InModuleScope $script:moduleName -Parameters @{ Fault = $Fault; Message = $Message; Expected = $Expected } {
+            param($Fault, $Message, $Expected)
             # Arrange
             function Get-LMCRuntimeAlias { param($RuntimeName, $Name, $Region, $ClientConfig, $ErrorAction) }
             Mock 'Get-LMCRuntimeAlias' -MockWith {
                 [PSCustomObject]@{ Name = 'default'; RuntimeVersion = 'both1'; Compatibility = [PSCustomObject]@{ Architectures = @('x86_64') } }
             }
             $script:versionFault = $Fault
-            Mock 'Get-LMCRuntimeVersion' -MockWith { throw (New-Object "LambdaPSTests.Fakes.$script:versionFault" 'not authorized to perform lambda:GetRuntimeVersion') }
+            $script:versionMessage = $Message
+            Mock 'Get-LMCRuntimeVersion' -MockWith { throw (New-Object "LambdaPSTests.Fakes.$script:versionFault" $script:versionMessage) }
+            $detail = if ($Message) { " ($Message)" } else { '' }
 
             # Act
             [string[]]$result = Get-LambdaPSRuntimeAliasArchitecture -RuntimeName 'my-ps' -RuntimeAlias 'default' -Region 'us-east-1' -WarningVariable warnings -WarningAction SilentlyContinue
@@ -74,7 +77,7 @@ Describe 'Get-LambdaPSRuntimeAliasArchitecture' -Tag 'Unit' {
             $result | Should -Be @('x86_64')
             if ($Expected -eq 'once') {
                 @($warnings).Count | Should -Be 1
-                "$($warnings[0])" | Should -BeExactly ("Could not read version 'both1' of alias 'default' (not authorized to perform lambda:GetRuntimeVersion), " +
+                "$($warnings[0])" | Should -BeExactly ("Could not read version 'both1' of alias 'default'$detail, " +
                     "so the architecture check uses the alias's own, which can lag its version's.")
             }
             else { @($warnings).Count | Should -Be 0 }

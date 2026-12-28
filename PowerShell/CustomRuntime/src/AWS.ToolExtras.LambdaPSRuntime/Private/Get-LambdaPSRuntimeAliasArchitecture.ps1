@@ -112,7 +112,9 @@ function Get-LambdaPSRuntimeAliasArchitecture {
     try { $aliasVersion = Get-LMCRuntimeVersion -RuntimeName $RuntimeName -Name ([string]$aliasInfo.RuntimeVersion) -Region $Region -ClientConfig $clientConfig @CredentialParameter -ErrorAction Stop }
     catch {
         if (-not (Test-LambdaPSServiceError -ErrorRecord $_ -ErrorCode 'ResourceNotFoundException')) {
-            Write-Warning ("Could not read version '$($aliasInfo.RuntimeVersion)' of alias '$RuntimeAlias' ($($_.Exception.Message.Trim())), " +
+            $serviceText = $_.Exception.Message.Trim()
+            $serviceDetail = if ($serviceText) { " ($serviceText)" } else { '' }
+            Write-Warning ("Could not read version '$($aliasInfo.RuntimeVersion)' of alias '$RuntimeAlias'$serviceDetail, " +
                 "so the architecture check uses the alias's own, which can lag its version's.")
         }
     }
