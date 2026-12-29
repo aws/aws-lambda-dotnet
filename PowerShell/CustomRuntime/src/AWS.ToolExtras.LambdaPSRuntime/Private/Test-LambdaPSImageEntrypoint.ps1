@@ -95,6 +95,7 @@ function Test-LambdaPSImageEntrypoint {
 
     # Each stage's ENTRYPOINT: $null until one is set, so the stage keeps its base image's.
     $stages = @{}
+    $globalArgs = @{}
     $stage = $null
     foreach ($instruction in $instructions) {
         $keyword, $arguments = $instruction -split '\s+', 2
@@ -105,10 +106,15 @@ function Test-LambdaPSImageEntrypoint {
         if ($keyword -eq 'FROM') {
             $words = @(($arguments -split '\s+') | Where-Object { $_ -and -not $_.StartsWith('--') })
             $image = if ($words.Count -gt 0) { $words[0] } else { '' }
+            # A FROM may name a stage through a global ARG (the template's FROM final-${PWSH_SOURCE}): check the ARG's default stage.
+            $stageName = [regex]::Replace($image, '\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?', { param($m) if ($globalArgs.ContainsKey($m.Groups[1].Value)) { $globalArgs[$m.Groups[1].Value] } else { $m.Value } })
             $name = if ($words.Count -ge 3 -and $words[1] -eq 'AS') { $words[2].ToLowerInvariant() } else { $null }
-            $parent = $stages[$image.ToLowerInvariant()]
+            $parent = $stages[$stageName.ToLowerInvariant()]
             $stage = if ($parent) { $parent.Clone() } else { @{ Base = $image; Entrypoint = $null } }
             if ($name) { $stages[$name] = $stage }
+        }
+        elseif ($keyword -eq 'ARG' -and $null -eq $stage -and $arguments -match '^([A-Za-z_][A-Za-z0-9_]*)=(\S*)$') {
+            $globalArgs[$Matches[1]] = $Matches[2]
         }
         elseif ($keyword -eq 'ENTRYPOINT' -and $null -ne $stage) {
             $value = [string]$arguments

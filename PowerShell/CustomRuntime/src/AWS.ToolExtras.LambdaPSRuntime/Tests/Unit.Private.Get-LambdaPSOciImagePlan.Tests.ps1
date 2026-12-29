@@ -108,6 +108,26 @@ InModuleScope 'AWS.ToolExtras.LambdaPSRuntime' {
             { Get-LambdaPSOciImagePlan -Path $copy -Architecture x86_64 } | Should -Throw -ErrorId 'DockerfileModified' -ExpectedMessage '*-BuildMethod Docker*'
         }
 
+        It 'Should accept a project scaffolded before 1.1.0 by its 1.0 Dockerfile, and refuse the 1.1 one there' {
+            # Arrange
+            $legacy = [System.IO.Path]::Combine($TestDrive, 'rt-1.0')
+            Copy-Item -LiteralPath $script:runtimePath -Destination $legacy -Recurse
+            $markerPath = [System.IO.Path]::Combine($legacy, 'lambdaps-runtime.json')
+            $marker = Get-Content -LiteralPath $markerPath -Raw | ConvertFrom-Json
+            $marker.PSObject.Properties.Remove('ModuleVersion')
+            $marker | ConvertTo-Json | Set-Content -LiteralPath $markerPath
+            $roots = Get-LambdaPSProjectTemplateRoot -Target CMR
+            $roots += [System.IO.Path]::Combine([System.IO.Path]::GetDirectoryName($roots[-1]), 'RuntimeImage1.0')
+            $rendered = [System.IO.Path]::Combine($TestDrive, 'rt-1.0-render')
+            $null = New-Item -ItemType Directory -Path $rendered
+            $null = Copy-LambdaPSProjectTemplate -Path $roots -Destination $rendered -PwshVersion $marker.PwshVersion -PowerShellVersion $marker.PowerShellVersion -Target CMR -WarningAction SilentlyContinue
+
+            # Act / Assert
+            { Get-LambdaPSOciImagePlan -Path $legacy -Architecture arm64 } | Should -Throw -ErrorId 'DockerfileModified'
+            Copy-Item -LiteralPath ([System.IO.Path]::Combine($rendered, 'Dockerfile')) -Destination ([System.IO.Path]::Combine($legacy, 'Dockerfile')) -Force
+            (Get-LambdaPSOciImagePlan -Path $legacy -Architecture arm64).BaseImage | Should -Be 'public.ecr.aws/lambda/provided:al2023'
+        }
+
         It 'refuses an x86_64 build of a pwsh release with no pinned x64 hash with PwshX64HashNotPinned' {
             $unpinned = [System.IO.Path]::Combine($TestDrive, 'rt-unpinned')
             $null = New-LambdaPSRuntimeProject -Path $unpinned -PowerShellVersion '7.4.99' -WarningAction SilentlyContinue

@@ -1,8 +1,9 @@
 # PowerShell Lambda customer-managed runtime image
 
 This is a complete, buildable PowerShell runtime image project, and it is yours to edit. It holds a
-provided:al2023 `Dockerfile` that installs pwsh (on linux/amd64 from the Microsoft GPG-signed RPM;
-on linux/arm64 from the official release tarball, verified against a pinned SHA256) and relocates the
+provided:al2023 `Dockerfile` that installs pwsh (for a single linux/amd64 image from the Microsoft
+GPG-signed RPM; otherwise from the official release tarball, verified against a pinned SHA256, in a
+first stage that runs on the build machine, so a build for both architectures needs no emulator) and relocates the
 interpreter into `/var/runtime/powershell`, the `bootstrap` that starts the Runtime API event
 loop in `runtime.ps1`, the image's entrypoint `lambda-entrypoint.sh` (it sets the handler and runs the
 `bootstrap`), `PowerShellLambdaContext.cs` (precompiled to a DLL during the image build), and the

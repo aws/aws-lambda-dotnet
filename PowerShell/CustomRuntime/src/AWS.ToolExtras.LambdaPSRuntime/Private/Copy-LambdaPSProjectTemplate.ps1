@@ -188,6 +188,10 @@ function Copy-LambdaPSProjectTemplate {
             $values['__DOWNLOAD_RETRY_DELAY__'] = [string]$download.RetryDelaySeconds
             $values['__DOWNLOAD_CONNECT_TIMEOUT__'] = [string]$download.ConnectTimeoutSeconds
             $values['__DOWNLOAD_OPERATION_TIMEOUT__'] = [string]$download.OperationTimeoutSeconds
+            $values['__ICU_VERSION__'] = $script:Config.pwsh.Icu.Version
+            $values['__ICU_PACKAGE_URL__'] = $script:Config.pwsh.Icu.PackageUrl
+            $values['__ICU_X64_SHA256__'] = $script:Config.pwsh.Icu.Sha256.x64
+            $values['__ICU_ARM64_SHA256__'] = $script:Config.pwsh.Icu.Sha256.arm64
         }
         # The function timeout and memory (Config/function.psd1) that the function and layer READMEs
         # suggest; the RuntimeImage README does not.
@@ -214,6 +218,10 @@ function Copy-LambdaPSProjectTemplate {
                 $warnedArm64Hash = $true
             }
         }
+        # The tarball image needs the x64 hash too, for an x86_64 image or an x86_64 build host. With none
+        # pinned the token is left in place, and the tarball build stops at the Dockerfile's hash check.
+        $x64Hash = if ($text.Contains('__PWSH_X64_SHA256__')) { Get-LambdaPSPwshArchiveHash -PwshVersion $PwshVersion -Architecture 'x86_64' }
+        if ($x64Hash) { $values['__PWSH_X64_SHA256__'] = $x64Hash }
         # Longest first, so a placeholder that contains another is matched whole.
         $pattern = (@($values.Keys) | Sort-Object -Property Length -Descending | ForEach-Object { [regex]::Escape($_) }) -join '|'
         $text = [regex]::Replace($text, $pattern, [System.Text.RegularExpressions.MatchEvaluator] { param($match) $values[$match.Value] })

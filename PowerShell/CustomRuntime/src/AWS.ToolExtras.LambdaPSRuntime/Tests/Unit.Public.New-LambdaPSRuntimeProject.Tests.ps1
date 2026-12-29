@@ -64,17 +64,18 @@ Describe 'New-LambdaPSRuntimeProject' -Tag 'Unit' {
         $marker.PwshVersion | Should -Be $script:pwshConfig.DefaultPatch['7.4']
     }
 
-    It 'writes a Dockerfile that installs pwsh from the Microsoft RPM on amd64 and the verified tarball on arm64' {
+    It 'writes a Dockerfile that installs pwsh from the Microsoft RPM for one x86_64 image and the verified tarball otherwise' {
         $target = [System.IO.Path]::Combine($TestDrive, 'rt-rpm')
         $null = New-LambdaPSRuntimeProject -Path $target -PowerShellVersion '7.4.*'
         $dockerfile = Get-Content -LiteralPath ([System.IO.Path]::Combine($target, 'Dockerfile')) -Raw
         $dockerfile | Should -Match 'provided:al2023'
-        # packages.microsoft.com has no aarch64 pwsh RPM, so the install branches on BuildKit's TARGETARCH.
-        $dockerfile | Should -Match 'ARG TARGETARCH'
-        $dockerfile | Should -Match 'if \[ "\$TARGETARCH" = "arm64" \]'
+        # The tarball stage runs on the build host's platform, and PWSH_SOURCE picks the final stage.
+        $dockerfile | Should -Match ([regex]::Escape('FROM --platform=$BUILDPLATFORM public.ecr.aws/lambda/provided:al2023 AS stage'))
+        $dockerfile | Should -Match '(?m)^FROM final-\$\{PWSH_SOURCE\}$'
+        $dockerfile | Should -Not -Match '__[A-Z0-9_]+__'
         # The legacy builder leaves TARGETARCH empty and cannot build the file (COPY --chmod): say so first.
         $dockerfile | Should -Match "''\) echo `"TARGETARCH is not set, so this is not a BuildKit build"
-        $dockerfile | Should -Match ([regex]::Escape("`"$($script:pwshConfig.ReleaseUrl)/v`${PWSH_VERSION}/powershell-`${PWSH_VERSION}-linux-arm64.tar.gz`""))
+        $dockerfile | Should -Match ([regex]::Escape("`"$($script:pwshConfig.ReleaseUrl)/v`${PWSH_VERSION}/powershell-`${PWSH_VERSION}-linux-`$1.tar.gz`""))
         $dockerfile | Should -Not -Match '__PWSH_RELEASE_URL__'
         $dockerfile | Should -Not -Match '__PWSH_PACKAGE_REPOSITORY_URL__'
         # amd64 trusts Microsoft's signing key only with the pinned fingerprint. The repo file is written
@@ -90,12 +91,12 @@ Describe 'New-LambdaPSRuntimeProject' -Tag 'Unit' {
         $dockerfile | Should -Not -Match 'rpm --import https://'
         # Lambda reserves /tmp, so .NET's /tmp/.dotnet, left by each pwsh run during the build, is removed.
         ([regex]::Matches($dockerfile, 'rm -rf /tmp/\.dotnet')).Count | Should -Be 2
-        # Both curls (the tarball and the Microsoft signing key) retry with the module's download limits.
+        # Every curl (the tarball, the ICU package and the Microsoft signing key) retries with the module's download limits.
         $retry = "--retry $($script:pwshConfig.Download.RetryCount) --retry-delay $($script:pwshConfig.Download.RetryDelaySeconds) " +
             "--connect-timeout $($script:pwshConfig.Download.ConnectTimeoutSeconds) "
-        ([regex]::Matches($dockerfile, [regex]::Escape($retry))).Count | Should -Be 2
+        ([regex]::Matches($dockerfile, [regex]::Escape($retry))).Count | Should -Be 3
         # And each download is limited as a whole, so a stalled transfer cannot hang the build.
-        ([regex]::Matches($dockerfile, [regex]::Escape("--max-time $($script:pwshConfig.Download.OperationTimeoutSeconds) "))).Count | Should -Be 2
+        ([regex]::Matches($dockerfile, [regex]::Escape("--max-time $($script:pwshConfig.Download.OperationTimeoutSeconds) "))).Count | Should -Be 3
         $dockerfile | Should -Not -Match '__DOWNLOAD_'
         $dockerfile | Should -Match 'sha256sum -c'
         # amd64 keeps the GPG-signed RPM path.
@@ -180,7 +181,7 @@ Describe 'New-LambdaPSRuntimeProject' -Tag 'Unit' {
         $null = New-LambdaPSRuntimeProject -Path $target -PowerShellVersion '7.4.*'
         $dockerfile = Get-Content -LiteralPath ([System.IO.Path]::Combine($target, 'Dockerfile')) -Raw
         $runs = @([regex]::Matches($dockerfile, '(?ms)^RUN .*?(?<!\\)$\n(?!\s)').Value)
-        $install = @($runs | Where-Object { $_ -match 'dnf install' })
+        $install = @($runs | Where-Object { $_ -match 'dnf install -y "powershell' })
         $install.Count | Should -Be 1
         $install[0] | Should -Match 'rm -rf /opt/microsoft'
     }

@@ -32,7 +32,8 @@ function New-LambdaPSPwshX64HashNotPinnedError {
     $pinnedList = if ($pinned.Count -gt 0) { " ($($pinned -join ', '))" } else { '' }
     [System.Management.Automation.ErrorRecord]::new(
         [System.InvalidOperationException]::new(
-            ("pwsh $PwshVersion has no pinned SHA256 for its x64 tarball, so the no-Docker build cannot install it. " +
-             "Use a pwsh release with a pinned hash$pinnedList, or build with -BuildMethod Docker. Nothing was created.")),
+            ("pwsh $PwshVersion has no pinned SHA256 for its x64 tarball, so neither the no-Docker build nor a Docker build for " +
+             "arm64 or both architectures can install it. Use a pwsh release with a pinned hash$pinnedList, or build x86_64 " +
+             'only with -BuildMethod Docker, which installs the RPM. Nothing was created.')),
         'PwshX64HashNotPinned', [System.Management.Automation.ErrorCategory]::InvalidArgument, $PwshVersion)
 }

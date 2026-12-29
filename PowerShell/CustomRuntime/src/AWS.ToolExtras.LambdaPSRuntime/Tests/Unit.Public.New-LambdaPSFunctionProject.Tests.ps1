@@ -460,15 +460,15 @@ Describe 'New-LambdaPSFunctionProject -Target Container' -Tag 'Unit' {
         $dockerfile | Should -Match '(?m)^ARG PWSH_VERSION=7\.4\.2$' -Because 'the default 7.4 pin also starts with 7.4.2'
     }
 
-    It 'ships a Dockerfile that installs pwsh from the RPM on amd64 and the verified tarball on arm64' {
+    It 'ships a Dockerfile that installs pwsh from the RPM for one x86_64 image and the verified tarball otherwise' {
         $target = [System.IO.Path]::Combine($TestDrive, 'fn-container-arch')
         $null = New-LambdaPSFunctionProject -Path $target -Handler 'handler' -Target 'Container' -PowerShellVersion '7.4.*'
         $dockerfile = Get-Content -LiteralPath ([System.IO.Path]::Combine($target, 'Dockerfile')) -Raw
         $dockerfile | Should -Match 'ARG TARGETARCH'
-        $dockerfile | Should -Match 'if \[ "\$TARGETARCH" = "arm64" \]'
+        $dockerfile | Should -Match '(?m)^FROM final-\$\{PWSH_SOURCE\}$'
         # The legacy builder leaves TARGETARCH empty and cannot build the file (COPY --chmod): say so first.
         $dockerfile | Should -Match "''\) echo `"TARGETARCH is not set, so this is not a BuildKit build"
-        $dockerfile | Should -Match 'powershell-\$\{PWSH_VERSION\}-linux-arm64\.tar\.gz'
+        $dockerfile | Should -Match 'powershell-\$\{PWSH_VERSION\}-linux-\$1\.tar\.gz'
         $dockerfile | Should -Match 'sha256sum -c'
         $dockerfile | Should -Match 'packages\.microsoft\.com'
         $dockerfile | Should -Match 'dnf install -y "powershell-\$\{PWSH_VERSION\}"'
@@ -479,7 +479,7 @@ Describe 'New-LambdaPSFunctionProject -Target Container' -Tag 'Unit' {
         $null = New-LambdaPSFunctionProject -Path $target -Handler 'handler' -Target 'Container' -PowerShellVersion $Pin -WarningVariable warnings
         $dockerfile = Get-Content -LiteralPath ([System.IO.Path]::Combine($target, 'Dockerfile')) -Raw
         $dockerfile | Should -Match "ARG PWSH_ARM64_SHA256=$Hash"
-        $dockerfile | Should -Not -Match '__PWSH_ARM64_SHA256__'
+        $dockerfile | Should -Not -Match '__PWSH_(ARM|X)64_SHA256__'
         $warnings | Should -BeNullOrEmpty
     }
 
