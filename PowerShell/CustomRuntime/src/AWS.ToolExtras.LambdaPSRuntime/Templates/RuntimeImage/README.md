@@ -11,7 +11,8 @@ loop in `runtime.ps1`, the image's entrypoint `lambda-entrypoint.sh` (it sets th
 
 ## Customize
 
-- Edit the `Dockerfile` to add native OS dependencies (extra `dnf install` lines, etc.). Keep its
+- Edit the `Dockerfile` to add native OS dependencies (extra `dnf install` lines, etc.). A `RUN` step
+  you add runs on the target platform, so building for the other architecture then needs an emulator. Keep its
   `ENTRYPOINT`: Lambda runs it, and the base image's own `/lambda-entrypoint.sh` exits (status 142)
   when it is started without a handler argument, as a customer-managed runtime is.
 - Drop default modules your functions should always see into `modules/`.
