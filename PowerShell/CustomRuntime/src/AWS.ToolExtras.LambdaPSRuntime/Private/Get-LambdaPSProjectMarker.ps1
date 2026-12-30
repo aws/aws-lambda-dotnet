@@ -9,7 +9,7 @@ function Get-LambdaPSProjectMarker {
         New-LambdaPSFunctionDeployment and New-LambdaPSRuntimeDeployment.
 
         Returns nothing when -Path has no marker. Otherwise returns an object with Path (the marker
-        file), Target, PowerShellVersion and PwshVersion (any may be $null when the marker omits it). A marker
+        file), Target, PowerShellVersion, PwshVersion and ModuleVersion (any may be $null when the marker omits it). A marker
         that is not valid JSON, whose Target is not one of CMR, Layer, SelfContainedZip or Container,
         or whose PowerShellVersion is not major.minor or PwshVersion not x.y.z, is a terminating
         InvalidProjectMarker error that names the file, rather than a
@@ -98,5 +98,6 @@ function Get-LambdaPSProjectMarker {
         Target            = $target
         PowerShellVersion = if ([string]::IsNullOrWhiteSpace($powerShellVersion)) { $null } else { $powerShellVersion }
         PwshVersion       = if ([string]::IsNullOrWhiteSpace($pwshVersion)) { $null } else { $pwshVersion }
+        ModuleVersion     = if ($null -ne $marker -and -not [string]::IsNullOrWhiteSpace([string]$marker.ModuleVersion)) { [string]$marker.ModuleVersion } else { $null }
     }
 }
