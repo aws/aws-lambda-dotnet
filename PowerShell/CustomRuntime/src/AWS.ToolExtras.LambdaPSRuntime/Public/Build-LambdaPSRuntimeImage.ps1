@@ -49,7 +49,7 @@ function Build-LambdaPSRuntimeImage {
         whose Dockerfile was edited, and it can only push (-ImageUri). It reads an ECR authorization
         token with Get-ECRAuthorizationToken, honouring -Region, -ProfileName, -ProfileLocation and
         -Credential, instead of using docker login. It adds Microsoft's ICU libraries next to pwsh, so
-        cultures work as in the Docker image, which installs libicu.
+        cultures work as in the Docker image.
 
         Errors it can raise, by error ID: ProjectNotFound, DockerfileNotFound, DriveNotFound,
         PathNotFileSystem, PwshArm64HashNotPinned, PwshX64HashNotPinned (a Docker arm64 build of a pwsh

@@ -13,8 +13,8 @@ function Test-LambdaPSBootstrapGlobalization {
         ...', or 'NAME=1 pwsh ...' without exec). The last assignment before exec wins, and anything
         after exec never runs. The name matches case-sensitively, as .NET reads it.
 
-        The rule applies only to the container-free targets. CMR and Container install pwsh together
-        with libicu into the image (the Microsoft RPM on amd64, dnf on arm64), so invariant mode is
+        The rule applies only to the container-free targets. CMR and Container images have ICU
+        (libicu with the RPM, Microsoft's ICU libraries next to the tarball), so invariant mode is
         not required there and the rule reports a passing, not-applicable finding.
 
         Returns one finding; performs no disk access.

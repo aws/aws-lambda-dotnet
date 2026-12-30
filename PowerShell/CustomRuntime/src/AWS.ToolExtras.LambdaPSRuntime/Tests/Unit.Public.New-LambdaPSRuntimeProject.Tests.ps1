@@ -73,6 +73,7 @@ Describe 'New-LambdaPSRuntimeProject' -Tag 'Unit' {
         $dockerfile | Should -Match ([regex]::Escape('FROM --platform=$BUILDPLATFORM public.ecr.aws/lambda/provided:al2023 AS stage'))
         $dockerfile | Should -Match '(?m)^FROM final-\$\{PWSH_SOURCE\}$'
         $dockerfile | Should -Not -Match '__[A-Z0-9_]+__'
+        $dockerfile | Should -Match 'cannot build from the tarball\. Build linux/amd64 with --build-arg PWSH_SOURCE=rpm'
         # The legacy builder leaves TARGETARCH empty and cannot build the file (COPY --chmod): say so first.
         $dockerfile | Should -Match "''\) echo `"TARGETARCH is not set, so this is not a BuildKit build"
         $dockerfile | Should -Match ([regex]::Escape("`"$($script:pwshConfig.ReleaseUrl)/v`${PWSH_VERSION}/powershell-`${PWSH_VERSION}-linux-`$1.tar.gz`""))

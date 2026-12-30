@@ -6,8 +6,8 @@ function Resolve-LambdaPSBuildMethod {
         -BuildMethod on the image cmdlets: Docker and NoDocker are taken as given; Auto picks Docker when
         Test-LambdaPSContainerRuntime finds docker with buildx, and NoDocker when it reports DockerNotFound,
         DockerBuildxNotFound or DockerDaemonNotRunning. Auto also picks NoDocker when docker's buildx builder lists its platforms
-        and the image's isn't one of them (no emulator registered), since docker's build would then fail with 'exec format
-        error'. Otherwise Auto doesn't change what happens where Docker works. Docker is required, whatever the method, for a local build
+        and the image's isn't one of them (no emulator registered), since a Dockerfile step that runs on that platform would then fail
+        with 'exec format error'. Otherwise Auto doesn't change what happens where Docker works. Docker is required, whatever the method, for a local build
         (-Tag), since the no-Docker builder only pushes to ECR.
     .PARAMETER BuildMethod
         Auto, Docker or NoDocker.
