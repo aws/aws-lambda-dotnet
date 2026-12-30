@@ -1,10 +1,11 @@
 function New-LambdaPSPwshX64HashNotPinnedError {
     <#
     .SYNOPSIS
-        Builds the PwshX64HashNotPinned error for a no-Docker x86_64 build of a pwsh release with no pinned hash.
+        Builds the PwshX64HashNotPinned error for a build that needs a pwsh release's x64 tarball with no pinned hash.
     .DESCRIPTION
-        The no-Docker build installs pwsh from the release tarball on both architectures, checked against
-        a pinned SHA256 (the Docker build installs the x86_64 RPM instead). It returns the ErrorRecord,
+        The no-Docker build installs pwsh from the release tarball, checked against a pinned SHA256. A Docker
+        arm64 build is refused too, since its first stage needs the x64 tarball on an x86_64 build host (a
+        single x86_64 Docker build installs the RPM). It returns the ErrorRecord,
         naming the pinned releases of the same line; the caller throws it.
     .PARAMETER PwshVersion
         The pwsh release (x.y.z) with no pinned x64 hash.
