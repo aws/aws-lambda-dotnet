@@ -123,6 +123,7 @@ Describe 'New-LambdaPSRuntimeProject' -Tag 'Unit' {
         $dockerfile | Should -Match '(?m)^ARG PWSH_VERSION=7\.4\.2$' -Because 'the default 7.4 pin also starts with 7.4.2'
         @($warnings).Count | Should -Be 1
         "$($warnings[0])" | Should -Match 'No SHA256 is pinned for the pwsh 7\.4\.2 arm64 tarball'
+        "$($warnings[0])" | Should -Match '__PWSH_X64_SHA256__.*powershell-7\.4\.2-linux-x64\.tar\.gz'
     }
 
     It 'substitutes the resolved full pwsh version into the Dockerfile token' {

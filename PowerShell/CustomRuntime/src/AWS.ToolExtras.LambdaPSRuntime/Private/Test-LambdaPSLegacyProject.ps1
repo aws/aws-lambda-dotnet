@@ -9,7 +9,7 @@ function Test-LambdaPSLegacyProject {
     .EXAMPLE
         Test-LambdaPSLegacyProject -Marker (Get-LambdaPSProjectMarker -Path ./rt)
 
-        Returns $true for a project scaffolded by 1.0.x, whose marker has no ModuleVersion.
+        Returns $true for a project scaffolded by 1.0.x, whose marker records ModuleVersion 1.0.x.
     #>
     [CmdletBinding()]
     [OutputType([bool])]

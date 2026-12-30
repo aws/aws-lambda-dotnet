@@ -114,7 +114,7 @@ InModuleScope 'AWS.ToolExtras.LambdaPSRuntime' {
             Copy-Item -LiteralPath $script:runtimePath -Destination $legacy -Recurse
             $markerPath = [System.IO.Path]::Combine($legacy, 'lambdaps-runtime.json')
             $marker = Get-Content -LiteralPath $markerPath -Raw | ConvertFrom-Json
-            $marker.PSObject.Properties.Remove('ModuleVersion')
+            $marker.ModuleVersion = '1.0.0'
             $marker | ConvertTo-Json | Set-Content -LiteralPath $markerPath
             $roots = Get-LambdaPSProjectTemplateRoot -Target CMR
             $roots += [System.IO.Path]::Combine([System.IO.Path]::GetDirectoryName($roots[-1]), 'RuntimeImage1.0')

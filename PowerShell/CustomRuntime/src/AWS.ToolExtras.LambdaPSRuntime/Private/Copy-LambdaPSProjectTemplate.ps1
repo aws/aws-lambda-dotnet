@@ -202,10 +202,10 @@ function Copy-LambdaPSProjectTemplate {
             $values[[string]$name] = if ($isJson) { ConvertTo-Json -InputObject $Token[$name] -Compress } else { [string]$Token[$name] }
         }
 
-        # The CMR and Container Dockerfiles install pwsh on arm64 from the release tarball (there is
-        # no aarch64 RPM) and verify it against this pinned hash. The architecture is chosen at build
-        # time, so substitute it regardless of target. With no pinned hash the token is left in
-        # place: an arm64 build then stops at the Dockerfile's hash check, while amd64 still builds.
+        # The CMR and Container Dockerfiles verify each pwsh tarball they install against these pinned
+        # hashes. The architecture is chosen at build time, so substitute them regardless of target. With
+        # no pinned hash the token is left in place: a tarball build then stops at the Dockerfile's hash
+        # check, while a single x86_64 build through Build-LambdaPSRuntimeImage installs the RPM.
         if ($text.Contains('__PWSH_ARM64_SHA256__')) {
             $arm64Hash = Get-LambdaPSPwshArchiveHash -PwshVersion $PwshVersion -Architecture 'arm64'
             if ($arm64Hash) {
@@ -213,8 +213,9 @@ function Copy-LambdaPSProjectTemplate {
             }
             elseif (-not $warnedArm64Hash) {
                 Write-Warning ("No SHA256 is pinned for the pwsh $PwshVersion arm64 tarball, so the scaffolded " +
-                    "'$relative' can build linux/amd64 only. To build linux/arm64, replace __PWSH_ARM64_SHA256__ " +
-                    "in it with the SHA256 of powershell-$PwshVersion-linux-arm64.tar.gz.")
+                    "'$relative' can build linux/amd64 only, with Build-LambdaPSRuntimeImage. To build linux/arm64, replace " +
+                    "__PWSH_ARM64_SHA256__ and any __PWSH_X64_SHA256__ in it with the SHA256s of " +
+                    "powershell-$PwshVersion-linux-arm64.tar.gz and powershell-$PwshVersion-linux-x64.tar.gz.")
                 $warnedArm64Hash = $true
             }
         }
