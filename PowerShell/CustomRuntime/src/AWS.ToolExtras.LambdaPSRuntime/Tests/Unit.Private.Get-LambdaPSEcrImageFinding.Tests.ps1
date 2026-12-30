@@ -40,6 +40,7 @@ InModuleScope 'AWS.ToolExtras.LambdaPSRuntime' {
 
         BeforeEach {
             Mock 'Open-LambdaPSLayerStream' -MockWith { [System.IO.File]::OpenRead($Url) }
+            Mock 'Get-ECRDownloadUrlForLayer' -MockWith { [PSCustomObject]@{ DownloadUrl = $LayerDigest } }
         }
 
         It 'Should report <Case>' -ForEach @(
@@ -66,7 +67,6 @@ InModuleScope 'AWS.ToolExtras.LambdaPSRuntime' {
             $manifest = @{ layers = @($layers) } | ConvertTo-Json -Depth 5
             Mock 'Get-ECRImageBatch' -ParameterFilter { $ImageId.ImageTag -eq 'v1' } -MockWith { [PSCustomObject]@{ Images = @([PSCustomObject]@{ ImageManifest = $index }) } }.GetNewClosure()
             Mock 'Get-ECRImageBatch' -ParameterFilter { $ImageId.ImageDigest -eq 'sha256:arm' } -MockWith { [PSCustomObject]@{ Images = @([PSCustomObject]@{ ImageManifest = $manifest }) } }.GetNewClosure()
-            Mock 'Get-ECRDownloadUrlForLayer' -MockWith { [PSCustomObject]@{ DownloadUrl = $LayerDigest } }
 
             # Act
             $findings = Get-LambdaPSEcrImageFinding -RepositoryName rt -ImageId @{ ImageTag = 'v1' } -Region us-east-1
