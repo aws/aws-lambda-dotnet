@@ -1,3 +1,6 @@
+### AWS.ToolExtras.LambdaPSRuntime PowerShell Module (1.1.0)
+* An edited Dockerfile's pushed ECR image is checked from its layers for files in `/opt`, `/var/task` and `/tmp`, and for executables built for the other architecture, which needs `ecr:GetDownloadUrlForLayer`. A pushed image from the scaffolded Dockerfile is no longer started with `docker run` to check it.
+
 ## Release 2026-12-22
 
 ### Amazon.Lambda.Annotations (2.4.4)

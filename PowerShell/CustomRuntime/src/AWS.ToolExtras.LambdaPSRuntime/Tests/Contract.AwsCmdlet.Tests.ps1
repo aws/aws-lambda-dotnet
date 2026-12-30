@@ -97,6 +97,12 @@ BeforeDiscovery {
         @{ Cmdlet = 'Get-ECRLoginCommand'; Module = 'AWS.Tools.ECR'
            Parameters = @('Region', 'ClientConfig') }
 
+        # --- Reading an edited Dockerfile's pushed layers (Private/Get-LambdaPSEcrImageFinding.ps1) ---
+        @{ Cmdlet = 'Get-ECRImageBatch'; Module = 'AWS.Tools.ECR'
+           Parameters = @('RepositoryName', 'ImageId', 'AcceptedMediaType', 'RegistryId', 'Region', 'ClientConfig') }
+        @{ Cmdlet = 'Get-ECRDownloadUrlForLayer'; Module = 'AWS.Tools.ECR'
+           Parameters = @('RepositoryName', 'LayerDigest', 'RegistryId', 'Region', 'ClientConfig') }
+
         # --- ECR image tag preflight (Public/New-LambdaPSRuntimeDeployment.ps1) ---
         @{ Cmdlet = 'Get-ECRImageMetadata'; Module = 'AWS.Tools.ECR'
            Parameters = @('RepositoryName', 'ImageId', 'Filter_TagStatus', 'Filter_ImageStatus', 'MaxResult', 'Region', 'ClientConfig') }

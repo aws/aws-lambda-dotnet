@@ -15,6 +15,7 @@ Describe 'Build-LambdaPSRuntimeImage' -Tag 'Unit' {
     BeforeEach {
         Mock 'Invoke-LambdaPSExternalTool' -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -MockWith { }
         Mock 'Get-LambdaPSDockerBuilderPlatform' -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -MockWith { }
+        Mock 'Get-LambdaPSEcrImageFinding' -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -MockWith { }
         Mock 'Test-LambdaPSContainerRuntime' -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -MockWith {
             [PSCustomObject]@{ Name = 'docker'; Path = '/opt/found/bin/docker'; BuildxVersion = 'v0.0.0' }
         }
@@ -93,12 +94,13 @@ Describe 'Build-LambdaPSRuntimeImage' -Tag 'Unit' {
         }
 
         It 'lists /opt, /var/task and /tmp in the built image, with no network, for a <Case>' -ForEach @(
-            @{ Case = 'local build'; Splat = @{ Tag = 'rt:v1' }; Ref = 'rt:v1'; Pull = 'never' }
-            @{ Case = 'push'; Splat = @{ ImageUri = '111122223333.dkr.ecr.us-east-1.amazonaws.com/rt:v1' }; Ref = '111122223333.dkr.ecr.us-east-1.amazonaws.com/rt:v1'; Pull = 'always' }
+            @{ Case = 'local build'; Splat = @{ Tag = 'rt:v1' }; Ref = 'rt:v1'; Pull = 'never'; Edited = $false }
+            @{ Case = 'push of an edited Dockerfile to another registry'; Splat = @{ ImageUri = 'registry.example.com/rt:v1' }; Ref = 'registry.example.com/rt:v1'; Pull = 'always'; Edited = $true }
         ) {
             $script:ref = $Ref
             $script:pull = $Pull
-            $null = Build-LambdaPSRuntimeImage -Path $script:projectPath -Architecture arm64 @Splat
+            Mock 'Test-LambdaPSDockerfileModified' -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -MockWith { $Edited }.GetNewClosure()
+            $null = Build-LambdaPSRuntimeImage -Path $script:projectPath -Architecture arm64 -BuildMethod Docker @Splat
 
             Should -Invoke -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -CommandName 'Invoke-LambdaPSExternalTool' -Times 1 -Exactly -ParameterFilter {
                 $ArgumentList[0] -eq 'run' -and $ArgumentList -contains '--rm' -and
@@ -129,15 +131,63 @@ Describe 'Build-LambdaPSRuntimeImage' -Tag 'Unit' {
         }
 
         It 'says a pushed image is already pushed when it fails the check' {
+            Mock 'Test-LambdaPSDockerfileModified' -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -MockWith { $true }
             Mock 'Invoke-LambdaPSExternalTool' -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -ParameterFilter { $ArgumentList[0] -eq 'run' } -MockWith {
                 & $script:runFails @('LAMBDAPS_RESERVED /var/task: handler.ps1 ')
             }
-            $uri = '111122223333.dkr.ecr.us-east-1.amazonaws.com/rt:v1'
+            $uri = 'registry.example.com/rt:v1'
 
             $err = $null
             try { $null = Build-LambdaPSRuntimeImage -Path $script:projectPath -ImageUri $uri } catch { $err = $_ }
 
             $err.Exception.Message | Should -BeLike "*/var/task: handler.ps1*already pushed to '$uri'*"
+        }
+
+        It 'Should not check a pushed image of the scaffolded Dockerfile' {
+            # Act
+            $null = Build-LambdaPSRuntimeImage -Path $script:projectPath -ImageUri '111122223333.dkr.ecr.us-east-1.amazonaws.com/rt:v1'
+
+            # Assert
+            Should -Invoke -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -CommandName 'Invoke-LambdaPSExternalTool' -Times 0 -Exactly -ParameterFilter { $ArgumentList[0] -eq 'run' }
+            Should -Invoke -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -CommandName 'Get-LambdaPSEcrImageFinding' -Times 0 -Exactly
+        }
+
+        It 'Should read an edited Dockerfile''s pushed ECR image by its digest, warn about other-architecture executables and refuse reserved paths' {
+            # Arrange
+            Mock 'Test-LambdaPSDockerfileModified' -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -MockWith { $true }
+            Mock 'Invoke-LambdaPSExternalTool' -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -ParameterFilter { $ArgumentList[0] -eq 'buildx' } -MockWith {
+                Set-Content -LiteralPath $ArgumentList[[array]::IndexOf($ArgumentList, '--metadata-file') + 1] -Value '{"containerimage.digest":"sha256:abc123"}'
+            }
+            Mock 'Get-LambdaPSEcrImageFinding' -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -ParameterFilter { $ImageId.ImageDigest -eq 'sha256:abc123' } -MockWith {
+                [PSCustomObject]@{ ReservedPath = @('linux/arm64: /opt/tool'); ForeignExecutable = @('linux/arm64: /var/runtime/bin/x') }
+            }
+            $uri = '111122223333.dkr.ecr.us-east-1.amazonaws.com/rt:v1'
+
+            # Act
+            $err = $null
+            try { $null = Build-LambdaPSRuntimeImage -Path $script:projectPath -ImageUri $uri -Architecture arm64 -BuildMethod Docker -WarningVariable warnings -WarningAction SilentlyContinue } catch { $err = $_ }
+
+            # Assert
+            $err.FullyQualifiedErrorId | Should -Be 'ReservedPathNotEmpty,Build-LambdaPSRuntimeImage'
+            $err.Exception.Message | Should -BeLike "*linux/arm64: /opt/tool*already pushed to '$uri'*"
+            "$warnings" | Should -BeLike '*other architecture*linux/arm64: /var/runtime/bin/x*-Architecture x86_64*'
+            Should -Invoke -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -CommandName 'Get-LambdaPSEcrImageFinding' -Times 1 -Exactly -ParameterFilter {
+                $RepositoryName -eq 'rt' -and $RegistryId -eq '111122223333' -and $Region -eq 'us-east-1'
+            }
+        }
+
+        It 'Should warn, naming the ECR permissions, when an edited Dockerfile''s pushed image cannot be read' {
+            # Arrange
+            Mock 'Test-LambdaPSDockerfileModified' -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -MockWith { $true }
+            Mock 'Get-LambdaPSEcrImageFinding' -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -MockWith { throw 'not authorized to perform: ecr:GetDownloadUrlForLayer' }
+            $uri = '111122223333.dkr.ecr.us-east-1.amazonaws.com/rt:v1'
+
+            # Act
+            $result = Build-LambdaPSRuntimeImage -Path $script:projectPath -ImageUri $uri -BuildMethod Docker -WarningVariable warnings -WarningAction SilentlyContinue
+
+            # Assert
+            $result.Pushed | Should -BeTrue
+            "$warnings" | Should -BeLike "*'$uri' is pushed*not authorized*ecr:BatchGetImage and ecr:GetDownloadUrlForLayer*"
         }
 
         It 'warns and still returns the image when the check cannot run' {
@@ -206,9 +256,6 @@ Describe 'Build-LambdaPSRuntimeImage' -Tag 'Unit' {
             $result = Build-LambdaPSRuntimeImage -Path $script:projectPath -ImageUri $uri
 
             $result.ImageDigest | Should -Be 'sha256:abc123'
-            Should -Invoke -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -CommandName 'Invoke-LambdaPSExternalTool' -Times 1 -Exactly -ParameterFilter {
-                $ArgumentList[0] -eq 'run' -and $ArgumentList -contains "$uri@sha256:abc123"
-            }
             Should -Invoke -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -CommandName 'Invoke-LambdaPSExternalTool' -Times 1 -Exactly -ParameterFilter {
                 $index = [array]::IndexOf($ArgumentList, '--metadata-file')
                 $index -ge 0 -and -not (Test-Path -LiteralPath $ArgumentList[$index + 1])
