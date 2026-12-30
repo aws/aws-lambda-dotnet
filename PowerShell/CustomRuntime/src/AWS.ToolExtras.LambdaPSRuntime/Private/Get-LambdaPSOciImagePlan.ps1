@@ -7,7 +7,7 @@ function Get-LambdaPSOciImagePlan {
         the scaffolded Dockerfile instead, step for step:
 
           1. pwsh: the official release tarball, verified against the module's pinned SHA256, on both
-             architectures, unpacked into /var/runtime/powershell (the Dockerfile uses the RPM on amd64).
+             architectures, unpacked into /var/runtime/powershell (a single x86_64 Docker build uses the RPM).
              The base has no libicu, so Microsoft's ICU package goes next to pwsh and the image runs with
              DOTNET_SYSTEM_GLOBALIZATION_APPLOCALICU, so cultures work as in the Docker image.
           2. PowerShellLambdaContext.dll: precompiled when a pwsh of the bundled line can run here
@@ -85,10 +85,19 @@ function Get-LambdaPSOciImagePlan {
         }
         $handler = $Matches[1]
     }
+    # A project scaffolded before 1.1.0 has 1.0's single-stage Dockerfile, kept in RuntimeImage1.0. A later
+    # root wins, so it replaces the RuntimeImage one.
+    $templateRoot = Get-LambdaPSProjectTemplateRoot -Target $target
+    if (Test-LambdaPSLegacyProject -Marker $marker) {
+        $templateRoot = @($templateRoot | ForEach-Object {
+                $_
+                if ([System.IO.Path]::GetFileName($_) -ceq 'RuntimeImage') { [System.IO.Path]::Combine([System.IO.Path]::GetDirectoryName($_), 'RuntimeImage1.0') }
+            })
+    }
     $renderRoot = [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), "lambdaps-oci-plan-$([System.IO.Path]::GetRandomFileName())")
     try {
         $templateParams = @{
-            Path              = Get-LambdaPSProjectTemplateRoot -Target $target
+            Path              = $templateRoot
             Destination       = $renderRoot
             PwshVersion       = $marker.PwshVersion
             PowerShellVersion = $marker.PowerShellVersion
@@ -105,7 +114,8 @@ function Get-LambdaPSOciImagePlan {
     if ($actual -cne $expected) {
         throw (& $newModified "its Dockerfile differs from the one scaffolded for pwsh $($marker.PwshVersion).")
     }
-    $baseImage = if ($actual -match '(?m)^FROM (\S+)$') { $Matches[1] }
+    # The tarball stage of 1.1's Dockerfile, or 1.0's only FROM.
+    $baseImage = if ($actual -match '(?m)^FROM (\S+)(?: AS final-tarball)?$') { $Matches[1] }
 
     # Step 3: the runtime files the Dockerfile copies into /var/runtime. A Windows file has no mode, and
     # docker build from Windows adds every file as 0755, so the plan marks every file executable there.

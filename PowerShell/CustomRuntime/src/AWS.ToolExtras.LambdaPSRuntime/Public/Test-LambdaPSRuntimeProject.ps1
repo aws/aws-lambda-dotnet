@@ -18,7 +18,7 @@ function Test-LambdaPSRuntimeProject {
         The container-free targets add one more rule (R-Globalization): the Layer and SelfContainedZip
         bootstraps run on bare provided.al2023 (no libicu), so they must set
         DOTNET_SYSTEM_GLOBALIZATION_INVARIANT for pwsh (export it, or set it on the pwsh command) or
-        pwsh aborts at startup. CMR and Container install libicu into the image, so the rule is not
+        pwsh aborts at startup. CMR and Container images have ICU, so the rule is not
         applicable there.
 
         The image targets add R-Entrypoint: Lambda runs the image's ENTRYPOINT, and provided.al2023's

@@ -5,9 +5,9 @@ function Get-LambdaPSPwshArchiveHash {
     .DESCRIPTION
         Reads the module's pinned pwsh tarball hashes from Config/pwsh.psd1. Get-LambdaPSPwshArchive uses it
         to verify the container-free (layer / self-contained .zip) download, and
-        Copy-LambdaPSProjectTemplate uses it to bake the arm64 hash into the CMR and Container
-        Dockerfiles (Microsoft publishes no aarch64 RPM, so the arm64 image build installs the
-        tarball and verifies it against this hash). Returns $null rather than throwing for an unpinned
+        Copy-LambdaPSProjectTemplate uses it to bake the hashes into the CMR and Container
+        Dockerfiles (every image but a single x86_64 Docker build installs the tarball and verifies it
+        against them). Returns $null rather than throwing for an unpinned
         version so each caller can fail closed in its own way.
     .PARAMETER PwshVersion
         The full pwsh version (x.y.z, for example 7.4.20).

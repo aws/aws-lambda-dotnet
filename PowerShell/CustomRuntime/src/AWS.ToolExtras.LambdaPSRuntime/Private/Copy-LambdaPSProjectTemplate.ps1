@@ -12,9 +12,9 @@ function Copy-LambdaPSProjectTemplate {
         them). For every target,
         __TIMEOUT__ and __MEMORY_SIZE__ are replaced with the function timeout and memory from
         Config/function.psd1 (the READMEs carry them). The
-        __PWSH_ARM64_SHA256__ token (the CMR and Container Dockerfiles) is replaced with the module's pinned SHA256 of that
-        version's linux-arm64 release tarball; if none is pinned, the token is left in place (so an
-        arm64 build fails closed while amd64 still builds) and a warning is written. All other
+        __PWSH_ARM64_SHA256__ and __PWSH_X64_SHA256__ tokens (the CMR and Container Dockerfiles) are replaced with the
+        module's pinned SHA256s of that version's linux release tarballs; if none is pinned, the tokens are left in
+        place (so a tarball build fails closed while a single x86_64 Docker build installs the RPM) and a warning is written. All other
         content is copied as text unchanged, except that the bootstrap and lambda-entrypoint.sh (the
         image's entrypoint) are written with LF line endings and as executable, and each -Token is
         replaced with its value. The runtime client's modules/pwsh-runtime.psd1 gets the runtime
@@ -188,6 +188,10 @@ function Copy-LambdaPSProjectTemplate {
             $values['__DOWNLOAD_RETRY_DELAY__'] = [string]$download.RetryDelaySeconds
             $values['__DOWNLOAD_CONNECT_TIMEOUT__'] = [string]$download.ConnectTimeoutSeconds
             $values['__DOWNLOAD_OPERATION_TIMEOUT__'] = [string]$download.OperationTimeoutSeconds
+            $values['__ICU_VERSION__'] = $script:Config.pwsh.Icu.Version
+            $values['__ICU_PACKAGE_URL__'] = $script:Config.pwsh.Icu.PackageUrl
+            $values['__ICU_X64_SHA256__'] = $script:Config.pwsh.Icu.Sha256.x64
+            $values['__ICU_ARM64_SHA256__'] = $script:Config.pwsh.Icu.Sha256.arm64
         }
         # The function timeout and memory (Config/function.psd1) that the function and layer READMEs
         # suggest; the RuntimeImage README does not.
@@ -198,10 +202,10 @@ function Copy-LambdaPSProjectTemplate {
             $values[[string]$name] = if ($isJson) { ConvertTo-Json -InputObject $Token[$name] -Compress } else { [string]$Token[$name] }
         }
 
-        # The CMR and Container Dockerfiles install pwsh on arm64 from the release tarball (there is
-        # no aarch64 RPM) and verify it against this pinned hash. The architecture is chosen at build
-        # time, so substitute it regardless of target. With no pinned hash the token is left in
-        # place: an arm64 build then stops at the Dockerfile's hash check, while amd64 still builds.
+        # The CMR and Container Dockerfiles verify each pwsh tarball they install against these pinned
+        # hashes. The architecture is chosen at build time, so substitute them regardless of target. With
+        # no pinned hash the token is left in place: a tarball build then stops at the Dockerfile's hash
+        # check, while a single x86_64 Docker build through Build-LambdaPSRuntimeImage installs the RPM.
         if ($text.Contains('__PWSH_ARM64_SHA256__')) {
             $arm64Hash = Get-LambdaPSPwshArchiveHash -PwshVersion $PwshVersion -Architecture 'arm64'
             if ($arm64Hash) {
@@ -209,11 +213,16 @@ function Copy-LambdaPSProjectTemplate {
             }
             elseif (-not $warnedArm64Hash) {
                 Write-Warning ("No SHA256 is pinned for the pwsh $PwshVersion arm64 tarball, so the scaffolded " +
-                    "'$relative' can build linux/amd64 only. To build linux/arm64, replace __PWSH_ARM64_SHA256__ " +
-                    "in it with the SHA256 of powershell-$PwshVersion-linux-arm64.tar.gz.")
+                    "'$relative' can build linux/amd64 only, with Build-LambdaPSRuntimeImage. To build linux/arm64, replace " +
+                    "__PWSH_ARM64_SHA256__ and any __PWSH_X64_SHA256__ in it with the SHA256s of " +
+                    "powershell-$PwshVersion-linux-arm64.tar.gz and powershell-$PwshVersion-linux-x64.tar.gz.")
                 $warnedArm64Hash = $true
             }
         }
+        # The tarball image needs the x64 hash too, for an x86_64 image or an x86_64 build host. With none
+        # pinned the token is left in place, and the tarball build stops at the Dockerfile's hash check.
+        $x64Hash = if ($text.Contains('__PWSH_X64_SHA256__')) { Get-LambdaPSPwshArchiveHash -PwshVersion $PwshVersion -Architecture 'x86_64' }
+        if ($x64Hash) { $values['__PWSH_X64_SHA256__'] = $x64Hash }
         # Longest first, so a placeholder that contains another is matched whole.
         $pattern = (@($values.Keys) | Sort-Object -Property Length -Descending | ForEach-Object { [regex]::Escape($_) }) -join '|'
         $text = [regex]::Replace($text, $pattern, [System.Text.RegularExpressions.MatchEvaluator] { param($match) $values[$match.Value] })

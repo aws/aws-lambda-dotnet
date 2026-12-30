@@ -13,8 +13,8 @@ function Test-LambdaPSBootstrapGlobalization {
         ...', or 'NAME=1 pwsh ...' without exec). The last assignment before exec wins, and anything
         after exec never runs. The name matches case-sensitively, as .NET reads it.
 
-        The rule applies only to the container-free targets. CMR and Container install pwsh together
-        with libicu into the image (the Microsoft RPM on amd64, dnf on arm64), so invariant mode is
+        The rule applies only to the container-free targets. CMR and Container images have ICU
+        (libicu with the RPM, Microsoft's ICU libraries next to the tarball), so invariant mode is
         not required there and the rule reports a passing, not-applicable finding.
 
         Returns one finding; performs no disk access.
@@ -42,9 +42,9 @@ function Test-LambdaPSBootstrapGlobalization {
         [string]$Target = 'CMR'
     )
 
-    # CMR and Container images install pwsh with libicu via the RPM, so invariant mode is not needed.
+    # CMR and Container images have ICU (libicu with the RPM, or Microsoft's ICU next to the tarball), so invariant mode is not needed.
     if ($Target -ne 'Layer' -and $Target -ne 'SelfContainedZip') {
-        return New-LambdaPSFinding -RuleId 'R-Globalization' -Passed $true -Message 'Not applicable: CMR and container images install pwsh with libicu, so invariant globalization is not required.'
+        return New-LambdaPSFinding -RuleId 'R-Globalization' -Passed $true -Message 'Not applicable: CMR and container images have ICU, so invariant globalization is not required.'
     }
     if ($Bootstrap.Unrecognised.Count -gt 0) {
         return New-LambdaPSUnverifiedFinding -RuleId 'R-Globalization' -Construct $Bootstrap.Unrecognised -Check 'the pwsh that runs runtime.ps1 starts with DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 (or true).'

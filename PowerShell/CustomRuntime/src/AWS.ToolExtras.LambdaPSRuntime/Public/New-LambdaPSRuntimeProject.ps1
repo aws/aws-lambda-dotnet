@@ -7,8 +7,8 @@ function New-LambdaPSRuntimeProject {
         directory. This is the low-level scaffold cmdlet. -Target defaults to CMR.
 
         The CMR target (default) emits a runtime-image project with:
-          - a provided:al2023 Dockerfile that installs pwsh (from the Microsoft GPG-signed RPM on
-            linux/amd64, or on linux/arm64 from the official release tarball verified against a
+          - a provided:al2023 Dockerfile that installs pwsh (from the Microsoft GPG-signed RPM for a
+            single linux/amd64 image, otherwise from the official release tarball verified against a
             pinned SHA256) and moves the interpreter to /var/runtime/powershell;
           - the bootstrap, and the runtime.ps1 event loop it starts;
           - PowerShellLambdaContext.cs, precompiled to a DLL during the image build;
@@ -27,10 +27,10 @@ function New-LambdaPSRuntimeProject {
         ProjectWriteFailed error; when -Path was new or empty, what the run wrote is removed first.
 
         For the CMR target, the copy substitutes the concrete pwsh version into the Dockerfile's
-        __PWSH_VERSION__ token and the pinned SHA256 of that version's linux-arm64 tarball into its
-        __PWSH_ARM64_SHA256__ token. If no arm64 hash is pinned for the version, that
-        token is left in place with a warning: the project still builds for linux/amd64, but a
-        linux/arm64 build stops at the Dockerfile's hash check.
+        __PWSH_VERSION__ token and the pinned SHA256s of that version's linux tarballs into its
+        __PWSH_ARM64_SHA256__ and __PWSH_X64_SHA256__ tokens. If no hash is pinned for the version, the
+        tokens are left in place with a warning: Build-LambdaPSRuntimeImage still builds linux/amd64
+        with Docker, from the RPM, but a tarball build stops at the Dockerfile's hash check.
 
         This cmdlet only writes local files; it makes no AWS API calls. New-LambdaPSRuntimeDeployment
         builds, pushes and publishes a CMR project in one step; the project's README lists the manual

@@ -1,6 +1,6 @@
 @{
     RootModule        = 'AWS.ToolExtras.LambdaPSRuntime.psm1'
-    ModuleVersion     = '1.0.0'
+    ModuleVersion     = '1.1.0'
     GUID              = '1d3067bc-4650-4c14-b36c-11563ec12158'
     Author            = 'AWS Tools for PowerShell'
     CompanyName       = 'Amazon Web Services'

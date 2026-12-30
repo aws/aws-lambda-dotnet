@@ -26,6 +26,7 @@ Describe 'Test-LambdaPSImageEntrypoint' -Tag 'Unit' {
             @{ Target = $target; Case = 'a final stage built FROM an earlier stage that sets it'; Content = "FROM public.ecr.aws/lambda/provided:al2023 AS runtime`nENTRYPOINT [ `"/var/runtime/lambda-entrypoint.sh`" ]`nFROM runtime`nCMD [ `"handler.ps1`" ]" }
             @{ Target = $target; Case = 'a later ENTRYPOINT replacing an earlier one'; Content = "FROM public.ecr.aws/lambda/provided:al2023`nENTRYPOINT [ `"/lambda-entrypoint.sh`" ]`nENTRYPOINT [ `"/var/runtime/lambda-entrypoint.sh`" ]" }
             @{ Target = $target; Case = 'an ENTRYPOINT before FROM, which is not an instruction of any stage'; Content = "ARG X=1`nFROM public.ecr.aws/lambda/provided:al2023`nENTRYPOINT [ `"/var/runtime/lambda-entrypoint.sh`" ]" }
+            @{ Target = $target; Case = 'a final stage named by a global ARG, every stage it can name setting it'; Content = "ARG SRC=b`nFROM public.ecr.aws/lambda/provided:al2023 AS final-a`nENTRYPOINT [ `"/var/runtime/lambda-entrypoint.sh`" ]`nFROM public.ecr.aws/lambda/provided:al2023 AS final-b`nENTRYPOINT [ `"/var/runtime/lambda-entrypoint.sh`" ]`nFROM final-`${SRC}" }
         }
     ) {
         $path = Write-TestDockerfile -Content $Content
@@ -43,6 +44,7 @@ Describe 'Test-LambdaPSImageEntrypoint' -Tag 'Unit' {
             @{ Target = $target; Case = 'no ENTRYPOINT on provided.al2023'; Content = "FROM public.ecr.aws/lambda/provided:al2023`nCMD [ `"handler.ps1`" ]"; Expect = '*sets no ENTRYPOINT*status 142*' }
             @{ Target = $target; Case = 'no ENTRYPOINT on a digest-pinned provided base'; Content = "FROM --platform=linux/amd64 public.ecr.aws/lambda/provided@sha256:0123"; Expect = '*sets no ENTRYPOINT*' }
             @{ Target = $target; Case = 'the ENTRYPOINT only in a comment'; Content = "FROM public.ecr.aws/lambda/provided:al2023`n# ENTRYPOINT [ `"/var/runtime/lambda-entrypoint.sh`" ]"; Expect = '*sets no ENTRYPOINT*' }
+            @{ Target = $target; Case = 'the ENTRYPOINT only in the default of the stages a global ARG can name'; Content = "ARG SRC=b`nFROM public.ecr.aws/lambda/provided:al2023 AS final-a`nFROM public.ecr.aws/lambda/provided:al2023 AS final-b`nENTRYPOINT [ `"/var/runtime/lambda-entrypoint.sh`" ]`nFROM final-`${SRC}"; Expect = '*sets no ENTRYPOINT*' }
             @{ Target = $target; Case = 'the ENTRYPOINT in an earlier stage only'; Content = "FROM public.ecr.aws/lambda/provided:al2023 AS build`nENTRYPOINT [ `"/var/runtime/lambda-entrypoint.sh`" ]`nFROM public.ecr.aws/lambda/provided:al2023"; Expect = '*sets no ENTRYPOINT*' }
             @{ Target = $target; Case = 'the base image''s /lambda-entrypoint.sh'; Content = "FROM public.ecr.aws/lambda/provided:al2023`nENTRYPOINT [ `"/lambda-entrypoint.sh`" ]"; Expect = '*runs /lambda-entrypoint.sh*' }
             @{ Target = $target; Case = '/lambda-entrypoint.sh in the shell form'; Content = "FROM public.ecr.aws/lambda/provided:al2023`nENTRYPOINT /lambda-entrypoint.sh handler.ps1"; Expect = '*runs /lambda-entrypoint.sh*' }
@@ -65,6 +67,7 @@ Describe 'Test-LambdaPSImageEntrypoint' -Tag 'Unit' {
         @{ Case = 'an empty ENTRYPOINT'; Content = "FROM public.ecr.aws/lambda/provided:al2023`nENTRYPOINT []"; Expect = '*empty ENTRYPOINT*' }
         @{ Case = 'another base image'; Content = "FROM example.com/pwsh-runtime:1"; Expect = '*base image example.com/pwsh-runtime:1*' }
         @{ Case = 'a base image from a build argument'; Content = "ARG BASE=public.ecr.aws/lambda/provided:al2023`nFROM `$BASE"; Expect = '*base image $BASE*' }
+        @{ Case = 'a base image from a build argument after a stage with no ENTRYPOINT'; Content = "ARG BASE=example.com/pwsh-runtime:1`nFROM public.ecr.aws/lambda/provided:al2023 AS deps`nFROM `$BASE"; Expect = '*base image $BASE*' }
         @{ Case = 'no FROM'; Content = "ENTRYPOINT [ `"/var/runtime/lambda-entrypoint.sh`" ]"; Expect = '*no FROM instruction*' }
         @{ Case = 'an escape parser directive'; Content = "# escape=``n`nFROM public.ecr.aws/lambda/provided:al2023`nENTRYPOINT [ `"/var/runtime/lambda-entrypoint.sh`" ]"; Expect = '*escape parser directive*' }
         @{ Case = 'a here-document'; Content = "FROM public.ecr.aws/lambda/provided:al2023`nRUN <<EOF`nENTRYPOINT [ `"/var/runtime/lambda-entrypoint.sh`" ]`nEOF"; Expect = '*here-document*' }

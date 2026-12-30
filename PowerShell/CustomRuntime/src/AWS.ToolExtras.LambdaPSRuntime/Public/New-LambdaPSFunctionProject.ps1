@@ -77,9 +77,9 @@ function New-LambdaPSFunctionProject {
         UnknownPwshVersion. Required for -Target SelfContainedZip and
         -Target Container, which stop with PowerShellVersionRequired without it; ignored for
         RuntimeBound. The release is baked into the Container Dockerfile at scaffold time, together
-        with the module's pinned SHA256 of its linux-arm64 release tarball (the arm64 image installs
-        the tarball, since there is no aarch64 RPM). If no arm64 hash is pinned for the release, a
-        warning is written and the project builds for linux/amd64 only. For SelfContainedZip the
+        with the module's pinned SHA256s of its linux release tarballs (every image but a single x86_64
+        Docker build installs the tarball). If no arm64 hash is pinned for the release, a warning is written and
+        the project builds for linux/amd64 only. For SelfContainedZip the
         release is recorded in lambdaps-runtime.json and Build-LambdaPSRuntimePackage bundles it,
         unless its own -PowerShellVersion changes it.
     .PARAMETER IncludeModule
