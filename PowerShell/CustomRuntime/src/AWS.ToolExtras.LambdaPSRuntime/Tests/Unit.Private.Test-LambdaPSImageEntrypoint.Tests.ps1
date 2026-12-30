@@ -67,6 +67,7 @@ Describe 'Test-LambdaPSImageEntrypoint' -Tag 'Unit' {
         @{ Case = 'an empty ENTRYPOINT'; Content = "FROM public.ecr.aws/lambda/provided:al2023`nENTRYPOINT []"; Expect = '*empty ENTRYPOINT*' }
         @{ Case = 'another base image'; Content = "FROM example.com/pwsh-runtime:1"; Expect = '*base image example.com/pwsh-runtime:1*' }
         @{ Case = 'a base image from a build argument'; Content = "ARG BASE=public.ecr.aws/lambda/provided:al2023`nFROM `$BASE"; Expect = '*base image $BASE*' }
+        @{ Case = 'a base image from a build argument after a stage with no ENTRYPOINT'; Content = "ARG BASE=example.com/pwsh-runtime:1`nFROM public.ecr.aws/lambda/provided:al2023 AS deps`nFROM `$BASE"; Expect = '*base image $BASE*' }
         @{ Case = 'no FROM'; Content = "ENTRYPOINT [ `"/var/runtime/lambda-entrypoint.sh`" ]"; Expect = '*no FROM instruction*' }
         @{ Case = 'an escape parser directive'; Content = "# escape=``n`nFROM public.ecr.aws/lambda/provided:al2023`nENTRYPOINT [ `"/var/runtime/lambda-entrypoint.sh`" ]"; Expect = '*escape parser directive*' }
         @{ Case = 'a here-document'; Content = "FROM public.ecr.aws/lambda/provided:al2023`nRUN <<EOF`nENTRYPOINT [ `"/var/runtime/lambda-entrypoint.sh`" ]`nEOF"; Expect = '*here-document*' }

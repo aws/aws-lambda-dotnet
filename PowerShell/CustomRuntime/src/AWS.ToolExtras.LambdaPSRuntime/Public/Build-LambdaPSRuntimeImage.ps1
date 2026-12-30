@@ -68,7 +68,7 @@ function Build-LambdaPSRuntimeImage {
         The target architecture: x86_64 (default, linux/amd64) or arm64 (linux/arm64). arm64 needs pinned
         SHA256s for the pwsh arm64 and x64 tarballs in the Dockerfile; a project scaffolded for a pwsh version
         without them is refused with PwshArm64HashNotPinned before docker runs, and one with only the x64 hash
-        missing with PwshX64HashNotPinned before the build.
+        missing with PwshX64HashNotPinned before a Docker build.
     .PARAMETER ImageUri
         The fully-qualified image reference to push the image to (for example an ECR URI). Use
         -ImageUri or -Tag.

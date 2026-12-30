@@ -1,7 +1,7 @@
 @{
     # Where the official PowerShell release tarballs are published: <ReleaseUrl>/v<version>/<file>.
     # The Layer and self-contained .zip builds download from it, and so do the scaffolded CMR and Container
-    # Dockerfiles, for every image but a single x86_64 one.
+    # Dockerfiles, for every image but a single x86_64 Docker build.
     ReleaseUrl    = 'https://github.com/PowerShell/PowerShell/releases/download'
 
     # How those downloads retry and time out. A failed HTTP response (a GitHub rate limit or server
@@ -18,7 +18,7 @@
         OperationTimeoutSeconds = 600
     }
 
-    # Microsoft's RPM repository, which a single x86_64 CMR or Container image installs pwsh from: the
+    # Microsoft's RPM repository, which a single x86_64 Docker build of a CMR or Container image installs pwsh from: the
     # scaffolded Dockerfiles write Url as the baseurl of the dnf repo file, so the lookup and the
     # install read the same repository. OperationTimeoutSeconds limits each read of that lookup; the retries and connect timeout are
     # Download's.

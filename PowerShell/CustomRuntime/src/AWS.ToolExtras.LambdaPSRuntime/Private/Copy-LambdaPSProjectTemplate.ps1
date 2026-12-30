@@ -14,7 +14,7 @@ function Copy-LambdaPSProjectTemplate {
         Config/function.psd1 (the READMEs carry them). The
         __PWSH_ARM64_SHA256__ and __PWSH_X64_SHA256__ tokens (the CMR and Container Dockerfiles) are replaced with the
         module's pinned SHA256s of that version's linux release tarballs; if none is pinned, the tokens are left in
-        place (so a tarball build fails closed while a single x86_64 build installs the RPM) and a warning is written. All other
+        place (so a tarball build fails closed while a single x86_64 Docker build installs the RPM) and a warning is written. All other
         content is copied as text unchanged, except that the bootstrap and lambda-entrypoint.sh (the
         image's entrypoint) are written with LF line endings and as executable, and each -Token is
         replaced with its value. The runtime client's modules/pwsh-runtime.psd1 gets the runtime
@@ -205,7 +205,7 @@ function Copy-LambdaPSProjectTemplate {
         # The CMR and Container Dockerfiles verify each pwsh tarball they install against these pinned
         # hashes. The architecture is chosen at build time, so substitute them regardless of target. With
         # no pinned hash the token is left in place: a tarball build then stops at the Dockerfile's hash
-        # check, while a single x86_64 build through Build-LambdaPSRuntimeImage installs the RPM.
+        # check, while a single x86_64 Docker build through Build-LambdaPSRuntimeImage installs the RPM.
         if ($text.Contains('__PWSH_ARM64_SHA256__')) {
             $arm64Hash = Get-LambdaPSPwshArchiveHash -PwshVersion $PwshVersion -Architecture 'arm64'
             if ($arm64Hash) {

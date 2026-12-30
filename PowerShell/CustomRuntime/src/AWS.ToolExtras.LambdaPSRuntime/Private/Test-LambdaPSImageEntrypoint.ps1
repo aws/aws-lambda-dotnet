@@ -111,7 +111,7 @@ function Test-LambdaPSImageEntrypoint {
             $stageName = [regex]::Replace($image, '\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?', { param($m) if ($globalArgs.ContainsKey($m.Groups[1].Value)) { $globalArgs[$m.Groups[1].Value] } else { $m.Value } })
             $name = if ($words.Count -ge 3 -and $words[1] -eq 'AS') { $words[2].ToLowerInvariant() } else { $null }
             $parent = $stages[$stageName.ToLowerInvariant()]
-            if ($image.Contains('$')) {
+            if ($parent -and $image.Contains('$')) {
                 $pattern = [regex]::Replace($image.ToLowerInvariant(), '\$\{?[a-z_][a-z0-9_]*\}?', '*')
                 $unset = @($stages.Keys | Where-Object { $_ -like $pattern -and $null -eq $stages[$_].Entrypoint }) | Select-Object -First 1
                 if ($unset) { $parent = $stages[$unset] }

@@ -78,7 +78,7 @@ function New-LambdaPSFunctionProject {
         -Target Container, which stop with PowerShellVersionRequired without it; ignored for
         RuntimeBound. The release is baked into the Container Dockerfile at scaffold time, together
         with the module's pinned SHA256s of its linux release tarballs (every image but a single x86_64
-        one installs the tarball). If no arm64 hash is pinned for the release, a warning is written and
+        Docker build installs the tarball). If no arm64 hash is pinned for the release, a warning is written and
         the project builds for linux/amd64 only. For SelfContainedZip the
         release is recorded in lambdaps-runtime.json and Build-LambdaPSRuntimePackage bundles it,
         unless its own -PowerShellVersion changes it.

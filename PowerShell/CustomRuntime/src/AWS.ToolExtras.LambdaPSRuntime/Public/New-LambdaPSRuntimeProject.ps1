@@ -30,7 +30,7 @@ function New-LambdaPSRuntimeProject {
         __PWSH_VERSION__ token and the pinned SHA256s of that version's linux tarballs into its
         __PWSH_ARM64_SHA256__ and __PWSH_X64_SHA256__ tokens. If no hash is pinned for the version, the
         tokens are left in place with a warning: Build-LambdaPSRuntimeImage still builds linux/amd64
-        from the RPM, but a tarball build stops at the Dockerfile's hash check.
+        with Docker, from the RPM, but a tarball build stops at the Dockerfile's hash check.
 
         This cmdlet only writes local files; it makes no AWS API calls. New-LambdaPSRuntimeDeployment
         builds, pushes and publishes a CMR project in one step; the project's README lists the manual
