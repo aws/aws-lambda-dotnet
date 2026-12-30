@@ -107,7 +107,7 @@ function Test-LambdaPSImageEntrypoint {
             $words = @(($arguments -split '\s+') | Where-Object { $_ -and -not $_.StartsWith('--') })
             $image = if ($words.Count -gt 0) { $words[0] } else { '' }
             # A FROM may name a stage through a global ARG (the template's FROM final-${PWSH_SOURCE}), which a build can
-            # override (Build-LambdaPSRuntimeImage passes PWSH_SOURCE=rpm), so every stage it can name must set the ENTRYPOINT.
+            # override (Build-LambdaPSRuntimeImage passes PWSH_SOURCE=rpm), so when its default names a stage, every stage it can name must set the ENTRYPOINT.
             $stageName = [regex]::Replace($image, '\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?', { param($m) if ($globalArgs.ContainsKey($m.Groups[1].Value)) { $globalArgs[$m.Groups[1].Value] } else { $m.Value } })
             $name = if ($words.Count -ge 3 -and $words[1] -eq 'AS') { $words[2].ToLowerInvariant() } else { $null }
             $parent = $stages[$stageName.ToLowerInvariant()]
