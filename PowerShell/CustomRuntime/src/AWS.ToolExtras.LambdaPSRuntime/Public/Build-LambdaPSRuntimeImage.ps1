@@ -33,12 +33,13 @@ function Build-LambdaPSRuntimeImage {
         'docker image rm <ImageUri>' when it is not needed.
 
         After the build, a runtime image (lambdaps-runtime.json Target CMR) is checked for files in
-        /opt, /var/task and /tmp, which Lambda hides at run time, with 'docker run --rm --network none
-        --user 0 --entrypoint /bin/sh'. A pushed image is pulled again and checked after the push. When
-        the check cannot run (for example an image with no /bin/sh, ls, wc, head or tr), it warns and
-        the build succeeds.
+        /opt, /var/task and /tmp, which Lambda hides at run time. A local image is listed with 'docker run
+        --rm --network none --user 0 --entrypoint /bin/sh', with a warning when that can't run (for example
+        no /bin/sh, ls, wc, head or tr). A pushed image is checked only when its Dockerfile was edited: from
+        ECR its layers are read (ecr:BatchGetImage, ecr:GetDownloadUrlForLayer), also warning about
+        executables for the other architecture; from another registry it is pulled and listed.
 
-        This cmdlet shells out to the docker CLI only and makes no AWS call. It does not create the
+        Apart from that check, a Docker build shells out to the docker CLI only and makes no AWS call. It does not create the
         ECR repository, set its policy or log docker in to it: New-LambdaPSRuntimeDeployment does
         all three, or use New-ECRRepository, Set-ECRRepositoryPolicy and Get-ECRLoginCommand.
 
@@ -75,13 +76,14 @@ function Build-LambdaPSRuntimeImage {
         lists no -Architecture platform, for example with no emulator registered, and says so on the
         Information stream (tag LambdaPSBuild) unless -InformationAction is given. Docker: always docker buildx. NoDocker: always the no-Docker builder.
     .PARAMETER Region
-        No-Docker push only: the region of the ECR token. Defaults to the region in -ImageUri's host.
+        ECR calls (a no-Docker push, or the check of an edited Dockerfile's pushed image): the ECR region. Defaults to the
+        region in -ImageUri's host.
     .PARAMETER ProfileName
-        No-Docker push only: the AWS credential profile to read the ECR token with.
+        ECR calls only: the AWS credential profile to read the ECR token with.
     .PARAMETER ProfileLocation
-        No-Docker push only: the credential file that holds -ProfileName.
+        ECR calls only: the credential file that holds -ProfileName.
     .PARAMETER Credential
-        No-Docker push only: an Amazon.Runtime.AWSCredentials object to read the ECR token with.
+        ECR calls only: an Amazon.Runtime.AWSCredentials object to read the ECR token with.
     .PARAMETER Pull
         Passes --pull, so docker refreshes the base image from its registry rather than building from
         a copy it already has. Off by default, as with docker build. A no-Docker build always reads the
@@ -319,9 +321,38 @@ function Build-LambdaPSRuntimeImage {
         }
 
         # RUN steps can't be judged from the Dockerfile's text, so list the built image instead. Only a
-        # project marked as a runtime image is checked: a function image's code belongs in /var/task.
+        # project marked as a runtime image is checked: a function image's code belongs in /var/task. A
+        # pushed image from the scaffolded Dockerfile isn't, since that Dockerfile leaves the paths empty.
         $marker = try { Get-LambdaPSProjectMarker -Path $root } catch { $null }
-        if ($marker -and $marker.Target -eq 'CMR') {
+        $dockerfileModified = Test-LambdaPSDockerfileModified -Path $root
+        $ecrPush = if ($push -and $ImageUri -match '\A(?<account>[0-9]{12})\.dkr\.ecr\.(?<region>[a-z0-9-]+)\.[^/]+/(?<repository>[^:@]+)') { $Matches }
+        if ($marker -and $marker.Target -eq 'CMR' -and $push -and $dockerfileModified -and $ecrPush) {
+            $credentialParameter = Get-LambdaPSCredentialParameter -BoundParameters $PSBoundParameters -SessionState $PSCmdlet.SessionState
+            $imageId = if ($digest) { @{ ImageDigest = $digest } } else { @{ ImageTag = ($ImageUri -replace '\A[^@]*:', '') } }
+            $scanRegion = if ($Region) { $Region } else { $ecrPush.region }
+            $findings = try { Get-LambdaPSEcrImageFinding -RepositoryName $ecrPush.repository -ImageId $imageId -RegistryId $ecrPush.account -Region $scanRegion -CredentialParameter $credentialParameter }
+            catch {
+                Write-Warning ("Image '$ImageUri' is pushed, but its files weren't checked for /opt, /var/task, /tmp or executables for the other " +
+                    "architecture, because its layers couldn't be read ($($_.Exception.Message)). The check needs ecr:BatchGetImage and ecr:GetDownloadUrlForLayer.")
+                $null
+            }
+            if ($findings.ForeignExecutable.Count -gt 0) {
+                Write-Warning ("Image '$ImageUri' has executables built for the other architecture, which fail only when Lambda runs " +
+                    "them: $(@($findings.ForeignExecutable | Select-Object -First 5) -join '; '). Install the right architecture's build, or " +
+                    'build with -Architecture x86_64 when a dependency is x86_64 only.')
+            }
+            if ($findings.ReservedPath.Count -gt 0) {
+                $PSCmdlet.ThrowTerminatingError(
+                    [System.Management.Automation.ErrorRecord]::new(
+                        [System.InvalidOperationException]::new(
+                            ("Image '$ImageUri' has files in $(@($findings.ReservedPath | Select-Object -First 5) -join '; '). Lambda mounts the " +
+                             "function's code over /var/task and its layers over /opt, and starts each execution environment with an empty " +
+                             "/tmp, so the runtime can't use them. Install the files elsewhere (for example under /var/runtime) or remove them " +
+                             "in the Dockerfile. The image is already pushed to '$ImageUri': don't publish it as a runtime version.")),
+                        'ReservedPathNotEmpty', [System.Management.Automation.ErrorCategory]::InvalidData, $ImageUri))
+            }
+        }
+        elseif ($marker -and $marker.Target -eq 'CMR' -and -not ($push -and -not $dockerfileModified)) {
             $imageRef = if (-not $push) { $Tag } elseif ($digest) { "$ImageUri@$digest" } else { $ImageUri }
             $listScript = 'for t in ls wc head tr; do command -v "$t" >/dev/null || { echo "$t not found in the image"; exit 4; }; done; rc=0; for d in /opt /var/task /tmp; do n=$(ls -A "$d" 2>/dev/null | wc -l); ' +
                 'if [ "$n" -gt 0 ]; then echo "LAMBDAPS_RESERVED $d ($n entries): $(ls -A "$d" | head -n 5 | tr "\n" " ")"; rc=3; fi; done; exit $rc'
