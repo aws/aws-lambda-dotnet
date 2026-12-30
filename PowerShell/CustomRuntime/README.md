@@ -177,7 +177,8 @@ A deploy that can only install the module's pinned release (an unreadable reposi
 arm64) stops with `PwshReleaseOlderThanAlias` when the alias runs a newer release of the same line and
 architecture, rather than downgrade it. Pass an exact `-PowerShellVersion` such as `7.6.9` to choose the release.
 Naming a version lists the runtime's versions and the repository's images, so the deploy needs
-`lambda:ListRuntimeVersions` and `ecr:DescribeImages`. Pass an exact `-PowerShellVersion` or `-RuntimeVersion` to pin
+`lambda:ListRuntimeVersions` and `ecr:DescribeImages`. A Docker build of an edited Dockerfile reads
+the pushed image's layers to check it, so it also needs `ecr:BatchGetImage` and `ecr:GetDownloadUrlForLayer`. Pass an exact `-PowerShellVersion` or `-RuntimeVersion` to pin
 either choice; for example, to put x86_64 and arm64 runtimes on the same release, pass the arm64 one's
 `PowerShellVersion` as the x86_64 deploy's `-PowerShellVersion`.
 
