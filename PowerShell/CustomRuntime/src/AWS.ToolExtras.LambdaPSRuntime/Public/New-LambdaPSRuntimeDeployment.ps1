@@ -242,8 +242,9 @@ function New-LambdaPSRuntimeDeployment {
         architectures, unless the Dockerfile of -ProjectPath was edited, which only Docker can build.
         Docker or NoDocker: that one only.
     .PARAMETER DockerBuilder
-        Docker builds only: the buildx builder to use. Without it, a build for both picks one as
-        Build-LambdaPSRuntimeImage's help says.
+        Docker builds only: the buildx builder to use. Auto ignores it whenever it picks the no-Docker
+        builder (see -BuildMethod), so pass -BuildMethod Docker with it. Without it, a Docker build
+        for both picks one as Build-LambdaPSRuntimeImage's help says.
     .PARAMETER ProjectPath
         Where to scaffold the runtime-image project (alias -Path). Without it, the project is scaffolded
         in a new temp folder, removed when the deploy ends, and the result's ProjectPath is empty.

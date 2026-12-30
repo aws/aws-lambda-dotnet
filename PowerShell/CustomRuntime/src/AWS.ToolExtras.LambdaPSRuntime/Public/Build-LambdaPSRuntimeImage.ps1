@@ -92,8 +92,9 @@ function Build-LambdaPSRuntimeImage {
         architectures, unless the Dockerfile was edited. Docker: always docker buildx. NoDocker: always the no-Docker builder.
     .PARAMETER DockerBuilder
         Docker builds only: the buildx builder to use (docker buildx build --builder), for example one that
-        setup-buildx-action or 'docker buildx create' made. Without it, a build for both architectures picks
-        one as the description says.
+        setup-buildx-action or 'docker buildx create' made. Auto ignores it whenever it picks the no-Docker
+        builder (see -BuildMethod), so pass -BuildMethod Docker with it. Without it, a Docker build for
+        both architectures picks one as the description says.
     .PARAMETER Region
         ECR calls (a no-Docker push, or the check of an edited Dockerfile's pushed image): the ECR region. Defaults to the
         region in -ImageUri's host.
