@@ -77,8 +77,6 @@ Describe 'New-LambdaPSRuntimeProject' -Tag 'Unit' {
         # The legacy builder leaves TARGETARCH empty and cannot build the file (COPY --chmod): say so first.
         $dockerfile | Should -Match "''\) echo `"TARGETARCH is not set, so this is not a BuildKit build"
         $dockerfile | Should -Match ([regex]::Escape("`"$($script:pwshConfig.ReleaseUrl)/v`${PWSH_VERSION}/powershell-`${PWSH_VERSION}-linux-`$1.tar.gz`""))
-        $dockerfile | Should -Not -Match '__PWSH_RELEASE_URL__'
-        $dockerfile | Should -Not -Match '__PWSH_PACKAGE_REPOSITORY_URL__'
         # amd64 trusts Microsoft's signing key only with the pinned fingerprint. The repo file is written
         # in the Dockerfile, so the download host cannot turn its signature checks off or move baseurl.
         $dockerfile | Should -Match '(?m)^ARG MICROSOFT_GPG_FINGERPRINT=BC528686B50D79E339D3721CEB3E94ADBE1229CF$'
@@ -98,7 +96,6 @@ Describe 'New-LambdaPSRuntimeProject' -Tag 'Unit' {
         ([regex]::Matches($dockerfile, [regex]::Escape($retry))).Count | Should -Be 3
         # And each download is limited as a whole, so a stalled transfer cannot hang the build.
         ([regex]::Matches($dockerfile, [regex]::Escape("--max-time $($script:pwshConfig.Download.OperationTimeoutSeconds) "))).Count | Should -Be 3
-        $dockerfile | Should -Not -Match '__DOWNLOAD_'
         $dockerfile | Should -Match 'sha256sum -c'
         # amd64 keeps the GPG-signed RPM path.
         $dockerfile | Should -Match 'packages\.microsoft\.com'

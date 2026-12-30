@@ -109,7 +109,6 @@ InModuleScope 'AWS.ToolExtras.LambdaPSRuntime' {
         }
 
         It 'Should accept a project scaffolded before 1.1.0 by its 1.0 Dockerfile, and refuse the 1.1 one there' {
-            # Arrange
             $legacy = [System.IO.Path]::Combine($TestDrive, 'rt-1.0')
             Copy-Item -LiteralPath $script:runtimePath -Destination $legacy -Recurse
             $markerPath = [System.IO.Path]::Combine($legacy, 'lambdaps-runtime.json')
@@ -122,7 +121,6 @@ InModuleScope 'AWS.ToolExtras.LambdaPSRuntime' {
             $null = New-Item -ItemType Directory -Path $rendered
             $null = Copy-LambdaPSProjectTemplate -Path $roots -Destination $rendered -PwshVersion $marker.PwshVersion -PowerShellVersion $marker.PowerShellVersion -Target CMR -WarningAction SilentlyContinue
 
-            # Act / Assert
             { Get-LambdaPSOciImagePlan -Path $legacy -Architecture arm64 } | Should -Throw -ErrorId 'DockerfileModified'
             Copy-Item -LiteralPath ([System.IO.Path]::Combine($rendered, 'Dockerfile')) -Destination ([System.IO.Path]::Combine($legacy, 'Dockerfile')) -Force
             (Get-LambdaPSOciImagePlan -Path $legacy -Architecture arm64).BaseImage | Should -Be 'public.ecr.aws/lambda/provided:al2023'
