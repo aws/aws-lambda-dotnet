@@ -40,6 +40,7 @@ Describe 'Build-LambdaPSRuntimeImage' -Tag 'Unit' {
                 $ArgumentList -contains '--sbom=false' -and
                 $ArgumentList -contains '--load' -and
                 $ArgumentList[[array]::IndexOf($ArgumentList, '--platform') + 1] -eq 'linux/amd64' -and
+                $ArgumentList[[array]::IndexOf($ArgumentList, '--build-arg') + 1] -eq 'PWSH_SOURCE=rpm' -and
                 # buildx errors with "load and image output can't be used together", so the
                 # local-build path must NOT emit --output type=image at all.
                 ($ArgumentList -join ' ') -notmatch 'type=image' -and
@@ -58,7 +59,8 @@ Describe 'Build-LambdaPSRuntimeImage' -Tag 'Unit' {
 
             $result.Architecture | Should -Be 'arm64'
             Should -Invoke -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -CommandName 'Invoke-LambdaPSExternalTool' -Times 1 -Exactly -ParameterFilter {
-                $ArgumentList[0] -eq 'buildx' -and $ArgumentList -contains '--platform' -and $ArgumentList -contains 'linux/arm64'
+                $ArgumentList[0] -eq 'buildx' -and $ArgumentList -contains '--platform' -and $ArgumentList -contains 'linux/arm64' -and
+                $ArgumentList -notcontains '--build-arg'
             }
         }
     }
@@ -259,6 +261,17 @@ Describe 'Build-LambdaPSRuntimeImage' -Tag 'Unit' {
             $result = Build-LambdaPSRuntimeImage -Path $script:unpinned -Tag 'rt:v1'
 
             $result.Architecture | Should -Be 'x86_64'
+        }
+
+        It 'throws PwshX64HashNotPinned before running docker when only the x64 hash is unpinned' {
+            $x64Unpinned = [System.IO.Path]::Combine($TestDrive, 'rt-x64-unpinned')
+            Copy-Item -LiteralPath $script:projectPath -Destination $x64Unpinned -Recurse
+            $dockerfile = [System.IO.Path]::Combine($x64Unpinned, 'Dockerfile')
+            [System.IO.File]::WriteAllText($dockerfile, ([System.IO.File]::ReadAllText($dockerfile) -replace '(?m)^ARG PWSH_X64_SHA256=\S+', 'ARG PWSH_X64_SHA256=__PWSH_X64_SHA256__'))
+
+            { Build-LambdaPSRuntimeImage -Path $x64Unpinned -Tag 'rt:v1' -Architecture arm64 } |
+                Should -Throw -ErrorId 'PwshX64HashNotPinned,Build-LambdaPSRuntimeImage'
+            Should -Invoke -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -CommandName 'Invoke-LambdaPSExternalTool' -Times 0 -Exactly
         }
     }
 

@@ -26,6 +26,7 @@ Describe 'Test-LambdaPSImageEntrypoint' -Tag 'Unit' {
             @{ Target = $target; Case = 'a final stage built FROM an earlier stage that sets it'; Content = "FROM public.ecr.aws/lambda/provided:al2023 AS runtime`nENTRYPOINT [ `"/var/runtime/lambda-entrypoint.sh`" ]`nFROM runtime`nCMD [ `"handler.ps1`" ]" }
             @{ Target = $target; Case = 'a later ENTRYPOINT replacing an earlier one'; Content = "FROM public.ecr.aws/lambda/provided:al2023`nENTRYPOINT [ `"/lambda-entrypoint.sh`" ]`nENTRYPOINT [ `"/var/runtime/lambda-entrypoint.sh`" ]" }
             @{ Target = $target; Case = 'an ENTRYPOINT before FROM, which is not an instruction of any stage'; Content = "ARG X=1`nFROM public.ecr.aws/lambda/provided:al2023`nENTRYPOINT [ `"/var/runtime/lambda-entrypoint.sh`" ]" }
+            @{ Target = $target; Case = 'a final stage named by a global ARG, the default stage setting it'; Content = "ARG SRC=b`nFROM public.ecr.aws/lambda/provided:al2023 AS final-a`nFROM public.ecr.aws/lambda/provided:al2023 AS final-b`nENTRYPOINT [ `"/var/runtime/lambda-entrypoint.sh`" ]`nFROM final-`${SRC}" }
         }
     ) {
         $path = Write-TestDockerfile -Content $Content
