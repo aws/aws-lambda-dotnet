@@ -17,6 +17,8 @@ InModuleScope 'AWS.ToolExtras.LambdaPSRuntime' {
             @{ Case = 'a scaffolded Dockerfile'; Edit = {}; Expected = $false }
             @{ Case = 'a scaffolded Dockerfile with a runtime file missing'
                Edit = { param($Root) Remove-Item -LiteralPath ([System.IO.Path]::Combine($Root, 'runtime.ps1')) }; Expected = $false }
+            @{ Case = 'a scaffolded Dockerfile with an unsupported .dockerignore pattern'
+               Edit = { param($Root) Add-Content -LiteralPath ([System.IO.Path]::Combine($Root, '.dockerignore')) -Value 'secret[12].txt' }; Expected = $false }
             @{ Case = 'an edited Dockerfile'
                Edit = { param($Root) Add-Content -LiteralPath ([System.IO.Path]::Combine($Root, 'Dockerfile')) -Value 'RUN touch /opt/x' }; Expected = $true }
             @{ Case = 'a marker the template cannot be rendered for'
