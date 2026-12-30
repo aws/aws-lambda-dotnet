@@ -76,5 +76,17 @@ InModuleScope 'AWS.ToolExtras.LambdaPSRuntime' {
             @($findings.ForeignExecutable) | Should -Be $Foreign
             Should -Invoke 'Get-ECRDownloadUrlForLayer' -Times $Layers.Count -Exactly -ParameterFilter { $RepositoryName -eq 'rt' -and $Region -eq 'us-east-1' }
         }
+
+        It 'Should throw ImageNotFound when ECR returns no image for the tag' {
+            # Arrange
+            Mock 'Get-ECRImageBatch' -MockWith { [PSCustomObject]@{ Images = @(); Failures = @([PSCustomObject]@{ FailureCode = 'ImageNotFound' }) } }
+
+            # Act
+            $act = { Get-LambdaPSEcrImageFinding -RepositoryName rt -ImageId @{ ImageTag = 'v1' } -Region us-east-1 }
+
+            # Assert
+            $act | Should -Throw -ErrorId 'ImageNotFound,Get-LambdaPSEcrImageFinding' -ExpectedMessage "*'rt' has no image v1*"
+            Should -Invoke 'Get-ECRImageBatch' -Times 1 -Exactly
+        }
     }
 }
