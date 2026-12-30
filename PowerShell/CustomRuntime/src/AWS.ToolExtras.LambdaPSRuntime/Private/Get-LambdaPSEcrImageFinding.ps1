@@ -55,7 +55,14 @@ function Get-LambdaPSEcrImageFinding {
         'application/vnd.oci.image.index.v1+json', 'application/vnd.oci.image.manifest.v1+json'
     $readManifest = {
         param([hashtable]$Id)
-        (Get-ECRImageBatch @ecr -ImageId $Id -AcceptedMediaType $accept @CredentialParameter -ErrorAction Stop).Images[0].ImageManifest | ConvertFrom-Json
+        # ECR lists a missing image under Failures rather than throwing.
+        $found = Get-ECRImageBatch @ecr -ImageId $Id -AcceptedMediaType $accept @CredentialParameter -ErrorAction Stop
+        if (@($found.Images).Count -eq 0) {
+            $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new(
+                [System.InvalidOperationException]::new("ECR repository '$RepositoryName' has no image $($Id.Values -join '') to check."),
+                'ImageNotFound', [System.Management.Automation.ErrorCategory]::ObjectNotFound, $RepositoryName))
+        }
+        $found.Images[0].ImageManifest | ConvertFrom-Json
     }
     $top = & $readManifest $ImageId
     $images = if ($top.PSObject.Properties.Name -contains 'manifests') {
