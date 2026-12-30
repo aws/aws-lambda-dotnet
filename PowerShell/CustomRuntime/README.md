@@ -18,9 +18,16 @@ image. This module automates building and deploying it. It lives deliberately ou
   `PATH`, or no container CLI at all. Where Docker or buildx is missing, or the Docker daemon isn't
   running, the image build
   (`-BuildMethod Auto`, the default) builds and pushes the image of a project as scaffolded, without
-  Docker. A local build (`-Tag`) or an edited Dockerfile still needs Docker. Docker is the only
-  container CLI this module supports. The image build emits a single Docker v2 Schema 2 manifest
-  with buildx's `--provenance=false`, `--sbom=false` and `oci-mediatypes=false`. Lambda also accepts
+  Docker. It also builds an image for both architectures without Docker. A local build (`-Tag`) or an
+  edited Dockerfile needs Docker, and `-BuildMethod Auto` uses it for an edited one.
+  A Docker build for both uses a buildx builder that can build both: `-DockerBuilder`, `BUILDX_BUILDER`,
+  the one `docker buildx use` selected, or Docker's own on the containerd image store (Docker Desktop,
+  Docker 29). A step added after the Dockerfile's final `FROM` runs on each platform, so it needs a
+  builder that emulates the other one. Where no builder can build both, a new runtime deployed without
+  `-Architecture` builds x86_64, with a warning, and `-Architecture x86_64, arm64` fails with
+  `DockerBuilderNotAvailable`. Docker is the only
+  container CLI this module supports. The image build emits a Docker v2 Schema 2 manifest per architecture, under a
+  manifest list for both, with buildx's `--provenance=false`, `--sbom=false` and `oci-mediatypes=false`. Lambda also accepts
   OCI images, so other CLIs can build one too, but the module builds and tests with Docker only.
   `Test-LambdaPSContainerRuntime` preflights both the CLI and the plugin.
 - The container-free approaches (Layer, self-contained `.zip`) need no container runtime at all.
@@ -129,9 +136,14 @@ script not found".
 customer-managed runtime does not support when the function is created; the deploy cmdlets check
 first, so the error names the runtime alias. The service reports each runtime version's architecture from
 the image manifest (not from anything the caller declares), and both deploy cmdlets check against it.
-`New-LambdaPSRuntimeDeployment -Architecture` builds for that platform and stops before moving the
-alias if the image turns out to be a different architecture — for example a buildx builder that cannot
-emit `linux/arm64`. Lambda refuses to move an alias to a version that drops one of its
+`New-LambdaPSRuntimeDeployment -Architecture` builds for those platforms (`x86_64`, `arm64` or both) and stops before moving the
+alias if the image doesn't serve each of them — for example a buildx builder that cannot
+emit `linux/arm64`. Without `-Architecture`, a new runtime, or one with no alias yet, is built for both, and an existing one for
+what the alias's version serves; a new alias of an existing runtime gets what all its aliases serve when they match,
+else x86_64. A `-ProjectPath` project scaffolded before 1.1.0, or an exact `-PowerShellVersion` release without
+pinned tarball hashes for both, builds a new runtime for x86_64, as does a Docker build where no builder can
+build both; pass `-Architecture x86_64, arm64` to fail with `DockerBuilderNotAvailable` instead. Once an alias
+serves both architectures, Lambda never lets it move back to a version for one. Lambda refuses to move an alias to a version that drops one of its
 architectures, so the deploy stops with `AliasArchitectureDropped` before anything is built, under
 `-WhatIf` too. `New-LambdaPSFunctionDeployment` reads the architecture from the alias's version: omit
 `-Architecture` and the function takes the runtime's; state one that differs and the deploy stops
@@ -162,6 +174,7 @@ moves the alias, and every function bound to it, to that line, which runs on a n
 | --- | --- | --- |
 | x86_64 (Docker) | Microsoft's GPG-signed RPM | the newest in packages.microsoft.com, read once in preflight so `-WhatIf` shows it, never older than the module's pin; if the repository cannot be read, the pinned release, with a warning, unless the alias runs a newer release of the line (see below) |
 | arm64, or x86_64 without Docker | the release tarball, checked against a SHA256 pinned in `Config/pwsh.psd1` | the newest release with a pinned hash, with a warning when a newer release exists |
+| both | the release tarball on each, with Microsoft's ICU libraries | the newest release pinned for both, so one release note covers both |
 
 The deploy prints the release it installs, and the version's release note is `pwsh <release>`. When
 the alias already pointed at a version, the result's `PreviousRuntimeVersion` says which, so a patch
@@ -174,10 +187,11 @@ Update-LMCRuntimeAlias -RuntimeName my-powershell-runtime -Name default `
 ```
 
 A deploy that can only install the module's pinned release (an unreadable repository on x86_64, or
-arm64) stops with `PwshReleaseOlderThanAlias` when the alias runs a newer release of the same line and
+arm64 or both) stops with `PwshReleaseOlderThanAlias` when the alias runs a newer release of the same line and
 architecture, rather than downgrade it. Pass an exact `-PowerShellVersion` such as `7.6.9` to choose the release.
 Naming a version lists the runtime's versions and the repository's images, so the deploy needs
-`lambda:ListRuntimeVersions` and `ecr:DescribeImages`. A Docker build of an edited Dockerfile reads
+`lambda:ListRuntimeVersions` and `ecr:DescribeImages`. A no-Docker build for both reads the two pushed images to
+list them under one tag, which needs `ecr:BatchGetImage`. A Docker build of an edited Dockerfile reads
 the pushed image's layers to check it, so it also needs `ecr:BatchGetImage` and `ecr:GetDownloadUrlForLayer`. Pass an exact `-PowerShellVersion` or `-RuntimeVersion` to pin
 either choice; for example, to put x86_64 and arm64 runtimes on the same release, pass the arm64 one's
 `PowerShellVersion` as the x86_64 deploy's `-PowerShellVersion`.

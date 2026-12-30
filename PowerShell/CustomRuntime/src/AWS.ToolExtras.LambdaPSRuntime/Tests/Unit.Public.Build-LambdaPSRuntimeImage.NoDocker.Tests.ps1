@@ -81,10 +81,58 @@ InModuleScope 'AWS.ToolExtras.LambdaPSRuntime' {
             { Build-LambdaPSRuntimeImage -Path $script:projectPath -Tag 'rt:v1' -BuildMethod NoDocker } | Should -Throw -ErrorId 'NoDockerLocalBuild,Build-LambdaPSRuntimeImage'
         }
 
+        It 'Should push each architecture under its own tag, then a manifest list under the tag, for both architectures' {
+            # Arrange
+            Mock 'Test-LambdaPSContainerRuntime' -MockWith { [PSCustomObject]@{ Name = 'docker'; Path = '/usr/bin/docker'; BuildxVersion = 'v0' } }
+            Mock 'Invoke-LambdaPSOciImageBuild' -MockWith { "sha256:$($Plan.Architecture)" }
+            Mock 'Publish-LambdaPSEcrImageIndex' -MockWith { 'sha256:list' }
+
+            # Act
+            $result = Build-LambdaPSRuntimeImage -Path $script:projectPath -ImageUri $script:imageUri -Architecture arm64, x86_64
+
+            # Assert
+            $result.ImageDigest | Should -Be 'sha256:list'
+            $result.Architecture | Should -Be 'x86_64'
+            $result.Architectures | Should -Be @('x86_64', 'arm64')
+            Should -Invoke 'Invoke-LambdaPSOciImageBuild' -Times 1 -Exactly -ParameterFilter { $ImageUri -eq "$($script:imageUri)-x86_64" -and $Plan.Platform -eq 'linux/amd64' }
+            Should -Invoke 'Invoke-LambdaPSOciImageBuild' -Times 1 -Exactly -ParameterFilter { $ImageUri -eq "$($script:imageUri)-arm64" -and $Plan.Platform -eq 'linux/arm64' }
+            Should -Invoke 'Publish-LambdaPSEcrImageIndex' -Times 1 -Exactly -ParameterFilter {
+                $RepositoryName -eq 'rt' -and $Tag -eq 'v1' -and $RegistryId -eq '111122223333' -and $Region -eq 'eu-west-1' -and
+                ($Image.Digest -join ',') -eq 'sha256:x86_64,sha256:arm64' -and ($Image.Architecture -join ',') -eq 'x86_64,arm64'
+            }
+        }
+
+        It 'Should refuse a local build (-Tag) for both architectures' {
+            # Act / Assert
+            { Build-LambdaPSRuntimeImage -Path $script:projectPath -Tag 'rt:v1' -Architecture x86_64, arm64 } |
+                Should -Throw -ErrorId 'LocalBuildSingleArchitecture,Build-LambdaPSRuntimeImage'
+        }
+
+        It 'Should refuse an empty -Architecture' {
+            # Act / Assert
+            { Build-LambdaPSRuntimeImage -Path $script:projectPath -ImageUri $script:imageUri -Architecture @() } |
+                Should -Throw -ErrorId 'ParameterArgumentValidationError,Build-LambdaPSRuntimeImage'
+        }
+
+        It 'Should refuse an -ImageUri without a tag (<Case>) for both architectures before reading a token' -ForEach @(
+            @{ Case = 'a digest'; Suffix = '@sha256:abc' }, @{ Case = 'no tag'; Suffix = '' }
+        ) {
+            # Act / Assert
+            { Build-LambdaPSRuntimeImage -Path $script:projectPath -ImageUri "$($script:imageUri -replace ':v1\z', '')$Suffix" -Architecture x86_64, arm64 } |
+                Should -Throw -ErrorId 'ImageUriNotTagged,Build-LambdaPSRuntimeImage'
+            Should -Invoke 'Get-LambdaPSEcrAuthorizationToken' -Times 0 -Exactly
+        }
+
         It 'refuses a target that is not ECR before reading a token' {
             { Build-LambdaPSRuntimeImage -Path $script:projectPath -ImageUri 'ghcr.io/me/rt:v1' -BuildMethod NoDocker } |
                 Should -Throw -ErrorId 'NoDockerTargetNotEcr,Build-LambdaPSRuntimeImage'
             Should -Invoke 'Get-LambdaPSEcrAuthorizationToken' -Times 0 -Exactly
+        }
+
+        It 'Should name -BuildMethod Docker when Auto picks the no-Docker build for both and the target is not ECR' {
+            # Act / Assert
+            { Build-LambdaPSRuntimeImage -Path $script:projectPath -ImageUri 'ghcr.io/me/rt:v1' -Architecture x86_64, arm64 } |
+                Should -Throw -ErrorId 'NoDockerTargetNotEcr,Build-LambdaPSRuntimeImage' -ExpectedMessage '*Pass -BuildMethod Docker to push it with docker, using a docker-container builder*'
         }
 
         It 'refuses an edited Dockerfile under -WhatIf too, and builds nothing under -WhatIf' {
@@ -92,7 +140,7 @@ InModuleScope 'AWS.ToolExtras.LambdaPSRuntime' {
             Copy-Item -LiteralPath $script:projectPath -Destination $edited -Recurse
             Add-Content -LiteralPath ([System.IO.Path]::Combine($edited, 'Dockerfile')) -Value 'RUN dnf install -y jq'
 
-            { Build-LambdaPSRuntimeImage -Path $edited -ImageUri $script:imageUri -WhatIf } | Should -Throw -ErrorId 'DockerfileModified,Build-LambdaPSRuntimeImage'
+            { Build-LambdaPSRuntimeImage -Path $edited -ImageUri $script:imageUri -BuildMethod NoDocker -WhatIf } | Should -Throw -ErrorId 'DockerfileModified,Build-LambdaPSRuntimeImage'
             Build-LambdaPSRuntimeImage -Path $script:projectPath -ImageUri $script:imageUri -WhatIf | Should -BeNullOrEmpty
             Should -Invoke 'Get-LambdaPSEcrAuthorizationToken' -Times 0 -Exactly
             Should -Invoke 'Invoke-LambdaPSOciImageBuild' -Times 0 -Exactly

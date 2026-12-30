@@ -44,6 +44,19 @@ InModuleScope 'AWS.ToolExtras.LambdaPSRuntime' {
             { Resolve-LambdaPSBuildMethod -BuildMethod Auto -LocalBuild } | Should -Throw -ErrorId 'DockerNotFound'
         }
 
+        It 'Should pick Docker under Auto for both architectures, and keep the docker error, when the Dockerfile was edited' {
+            # Arrange
+            Mock 'Test-LambdaPSContainerRuntime' -MockWith { [PSCustomObject]@{ Name = 'docker'; Path = '/usr/bin/docker' } }
+
+            # Act
+            $resolved = Resolve-LambdaPSBuildMethod -BuildMethod Auto -Architecture x86_64, arm64 -DockerfileModified
+
+            # Assert
+            $resolved.Method | Should -Be 'Docker'
+            & $script:missing 'DockerNotFound'
+            { Resolve-LambdaPSBuildMethod -BuildMethod Auto -Architecture x86_64, arm64 -DockerfileModified } | Should -Throw -ErrorId 'DockerNotFound'
+        }
+
         It 'keeps the docker error under -BuildMethod Docker' {
             & $script:missing 'DockerNotFound'
 
@@ -72,6 +85,20 @@ InModuleScope 'AWS.ToolExtras.LambdaPSRuntime' {
                 $local = Resolve-LambdaPSBuildMethod -BuildMethod Auto -Architecture arm64 -LocalBuild
                 @($listed.Method, $unknown.Method, $docker.Method, $local.Method) | Should -Be @('Docker', 'Docker', 'Docker', 'Docker')
             }
+        }
+
+        It 'Should pick NoDocker under Auto for both architectures without probing docker' {
+            # Arrange
+            Mock 'Test-LambdaPSContainerRuntime' -MockWith { [PSCustomObject]@{ Name = 'docker'; Path = '/usr/bin/docker' } }
+
+            # Act
+            $verbose = $null
+            $resolved = Resolve-LambdaPSBuildMethod -BuildMethod Auto -Architecture x86_64, arm64 -Verbose 4>&1 | Tee-Object -Variable verbose | Where-Object { $_ -isnot [System.Management.Automation.VerboseRecord] }
+
+            # Assert
+            $resolved.Method | Should -Be 'NoDocker'
+            Should -Invoke 'Test-LambdaPSContainerRuntime' -Times 0 -Exactly
+            @($verbose | Where-Object { $_ -is [System.Management.Automation.VerboseRecord] }).Message | Should -Contain 'Building both architectures without Docker, since most docker setups cannot build both.'
         }
 
         It 'does not probe docker for NoDocker, and refuses NoDocker for a local build' {

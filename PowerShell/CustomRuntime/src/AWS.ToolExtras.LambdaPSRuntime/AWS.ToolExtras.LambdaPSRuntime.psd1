@@ -55,7 +55,7 @@
             LicenseUri   = 'https://aws.amazon.com/apache-2-0/'
             IconUri      = 'https://sdk-for-net.amazonwebservices.com/images/AWSLogo128x128.png'
             ProjectUri   = 'https://github.com/aws/aws-lambda-dotnet/tree/HEAD/PowerShell/CustomRuntime'
-            ReleaseNotes = 'Initial release. See https://github.com/aws/aws-lambda-dotnet/blob/master/CHANGELOG.md'
+            ReleaseNotes = 'New runtimes build for both x86_64 and arm64. See https://github.com/aws/aws-lambda-dotnet/blob/master/CHANGELOG.md'
         }
     }
 }

@@ -6,7 +6,7 @@ function Resolve-LambdaPSPwshRelease {
         PackageRepository (x86_64 images, which install the signed RPM): the newest release of the line
         in Microsoft's repository, never older than the pin (Config/pwsh.psd1 DefaultPatch). It warns and
         returns the pin when the repository can't be read or has nothing that new.
-        PinnedArchive (builds that install the tarball): the newest release with a pinned SHA256 for
+        PinnedArchive (builds that install the tarball): the newest release with a pinned SHA256 for every
         -Architecture, else the pin. It warns when the repository has a newer release.
         An explicit -PwshVersion is returned as given. For PackageRepository it must be in the
         repository (PwshVersionNotFound), unless the repository can't be read.
@@ -17,7 +17,7 @@ function Resolve-LambdaPSPwshRelease {
     .PARAMETER InstallSource
         Where the build installs pwsh from: PackageRepository or PinnedArchive.
     .PARAMETER Architecture
-        The target architecture, whose pinned tarball hash PinnedArchive needs: x86_64 or arm64.
+        The target architectures, whose pinned tarball hashes PinnedArchive needs: x86_64, arm64 or both.
     .OUTPUTS
         PSCustomObject with Version (x.y.z) and Source: Parameter (an x.y.z -PowerShellVersion), PackageRepository
         (found there) or Pinned (the module's pins). For Parameter with PackageRepository, Newest is
@@ -44,7 +44,7 @@ function Resolve-LambdaPSPwshRelease {
 
         [Parameter(Mandatory)]
         [ValidateSet('x86_64', 'arm64')]
-        [string]$Architecture
+        [string[]]$Architecture
     )
 
     if (-not [string]::IsNullOrWhiteSpace($PwshVersion)) {
@@ -71,15 +71,17 @@ function Resolve-LambdaPSPwshRelease {
 
     if ($InstallSource -eq 'PinnedArchive') {
         $pinned = @($script:Config.pwsh.ArchiveSha256.Keys | Where-Object {
-                $_.StartsWith("$PowerShellVersion.", [System.StringComparison]::Ordinal) -and
-                -not [string]::IsNullOrWhiteSpace((Get-LambdaPSPwshArchiveHash -PwshVersion $_ -Architecture $Architecture)) } |
+                $release = $_
+                $release.StartsWith("$PowerShellVersion.", [System.StringComparison]::Ordinal) -and
+                @($Architecture | Where-Object { [string]::IsNullOrWhiteSpace((Get-LambdaPSPwshArchiveHash -PwshVersion $release -Architecture $_)) }).Count -eq 0 } |
             Sort-Object { [version]$_ })
         $version = if ($pinned.Count -gt 0) { $pinned[-1] } else { $default }
         try {
             $newest = @(Get-LambdaPSPwshRepositoryRelease -PowerShellVersion $PowerShellVersion)
             if ($newest.Count -gt 0 -and [version]$newest[-1] -gt [version]$version) {
                 # Only a no-Docker build installs the x86_64 tarball; a Docker build would take the newer RPM.
-                $build, $remedy = if ($Architecture -eq 'x86_64') { 'a no-Docker x86_64 build', 'Build with Docker (-BuildMethod Docker), or update AWS.ToolExtras.LambdaPSRuntime,' }
+                $build, $remedy = if ($Architecture.Count -gt 1) { 'a build for both architectures', 'Update AWS.ToolExtras.LambdaPSRuntime' }
+                elseif ($Architecture -eq 'x86_64') { 'a no-Docker x86_64 build', 'Build with Docker (-BuildMethod Docker), or update AWS.ToolExtras.LambdaPSRuntime,' }
                 else { 'an arm64 build', 'Update AWS.ToolExtras.LambdaPSRuntime' }
                 Write-Warning ("pwsh $($newest[-1]) is the newest PowerShell $PowerShellVersion release, but $build " +
                     "installs pwsh from a tarball checked against a SHA256 this module pins, and the newest pinned is $version. " +

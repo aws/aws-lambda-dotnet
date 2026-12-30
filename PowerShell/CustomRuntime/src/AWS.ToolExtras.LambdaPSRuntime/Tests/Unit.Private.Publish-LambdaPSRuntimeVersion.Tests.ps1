@@ -297,7 +297,7 @@ Describe 'Publish-LambdaPSRuntimeVersion' -Tag 'Unit' {
             $err.Exception.Message | Should -Match 'Update-LMCRuntimeAlias -RuntimeName my-ps -Name <alias> -RuntimeVersion v1'
             $err.Exception.Message | Should -Not -Match 'New-LambdaPSRuntimeDeployment'
             # The architecture check never ran, so the alias advice asks for it.
-            $err.Exception.Message | Should -BeLike "*ACTIVE and its Compatibility.Architectures is 'x86_64'*"
+            $err.Exception.Message | Should -BeLike "*ACTIVE and its Compatibility.Architectures is [[]x86_64]*"
         }
     }
 
@@ -504,6 +504,25 @@ Describe 'Publish-LambdaPSRuntimeVersion architecture check' -Tag 'Unit' {
         }
     }
 
+    It 'Should throw RuntimeImageArchitectureMismatch when a version requested for both reports one' {
+        InModuleScope $script:moduleName {
+            # Arrange
+            function New-LMCRuntime { param($Name, $Region, $ClientConfig, $ErrorAction) }
+            function Get-LMCRuntime { param($RuntimeName, $Region, $ClientConfig, $ErrorAction) }
+            function New-LMCRuntimeVersion { param($RuntimeName, $ImageUri, $Name, $Region, $ClientConfig, $ErrorAction) }
+            function Get-LMCRuntimeVersion { param($RuntimeName, $Name, $Region, $ClientConfig, $ErrorAction) }
+            Mock 'Get-LMCRuntime' -MockWith { }
+            Mock 'New-LMCRuntimeVersion' -MockWith { [PSCustomObject]@{ Arn = 'arn:x' } }
+            Mock 'Get-LMCRuntimeVersion' -MockWith {
+                [PSCustomObject]@{ State = 'ACTIVE'; Compatibility = [PSCustomObject]@{ Architectures = @('x86_64') } }
+            }
+
+            # Act / Assert
+            { Publish-LambdaPSRuntimeVersion -RuntimeName 'my-ps' -ImageUri 'uri:v1' -RuntimeVersion 'v1' -Architecture x86_64, arm64 -Region 'us-east-1' } |
+                Should -Throw -ErrorId 'RuntimeImageArchitectureMismatch' -ExpectedMessage "*requested as [[]x86_64, arm64], but its image 'uri:v1' is [[]x86_64]*"
+        }
+    }
+
     It 'names the actual image architecture and the builder cause in the mismatch error' {
         InModuleScope $script:moduleName {
             function New-LMCRuntime { param($Name, $Region, $ClientConfig, $ErrorAction) }
@@ -545,7 +564,7 @@ Describe 'Publish-LambdaPSRuntimeVersion architecture check' -Tag 'Unit' {
 
             $warnings = @()
             $null = Publish-LambdaPSRuntimeVersion -RuntimeName 'my-ps' -ImageUri 'uri:v1' -RuntimeVersion 'v1' -Architecture arm64 -Region 'us-east-1' -WarningVariable warnings -WarningAction SilentlyContinue
-            ($warnings -join ' ') | Should -Match "could not be confirmed as 'arm64'"
+            ($warnings -join ' ') | Should -Match 'could not be confirmed as \[arm64]'
         }
     }
 }

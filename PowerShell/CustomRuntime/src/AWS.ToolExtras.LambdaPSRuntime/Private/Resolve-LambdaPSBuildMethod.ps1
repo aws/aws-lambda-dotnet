@@ -7,14 +7,18 @@ function Resolve-LambdaPSBuildMethod {
         Test-LambdaPSContainerRuntime finds docker with buildx, and NoDocker when it reports DockerNotFound,
         DockerBuildxNotFound or DockerDaemonNotRunning. Auto also picks NoDocker when docker's buildx builder lists its platforms
         and the image's isn't one of them (no emulator registered), since a Dockerfile step that runs on that platform would then fail
-        with 'exec format error'. Otherwise Auto doesn't change what happens where Docker works. Docker is required, whatever the method, for a local build
+        with 'exec format error'. For both architectures, Auto picks NoDocker without checking Docker, since most docker setups can't build
+        both. An edited Dockerfile (-DockerfileModified) is built with Docker under Auto, since only Docker can run its
+        steps. Otherwise Auto doesn't change what happens where Docker works. Docker is required, whatever the method, for a local build
         (-Tag), since the no-Docker builder only pushes to ECR.
     .PARAMETER BuildMethod
         Auto, Docker or NoDocker.
     .PARAMETER Architecture
-        The image's architecture, x86_64 or arm64. Without it, Auto doesn't check the builder's platforms.
+        The image's architectures: x86_64, arm64 or both. Without it, Auto doesn't check the builder's platforms.
     .PARAMETER LocalBuild
         The build loads the image into the local docker image store (-Tag) rather than pushing it.
+    .PARAMETER DockerfileModified
+        The project's Dockerfile is not the one the module scaffolds, so the no-Docker builder can't build it.
     .OUTPUTS
         System.Management.Automation.PSCustomObject
 
@@ -33,10 +37,12 @@ function Resolve-LambdaPSBuildMethod {
 
         [Parameter()]
         [ValidateSet('x86_64', 'arm64')]
-        [string]$Architecture,
+        [string[]]$Architecture,
 
         [Parameter()]
-        [switch]$LocalBuild
+        [switch]$LocalBuild,
+
+        [switch]$DockerfileModified
     )
 
     if ($BuildMethod -eq 'NoDocker' -and $LocalBuild) {
@@ -46,20 +52,21 @@ function Resolve-LambdaPSBuildMethod {
                  'Use -ImageUri, or build with -BuildMethod Docker.')),
             'NoDockerLocalBuild', [System.Management.Automation.ErrorCategory]::InvalidArgument, 'Tag')
     }
-    if ($BuildMethod -eq 'NoDocker') {
+    if ($BuildMethod -eq 'NoDocker' -or ($BuildMethod -eq 'Auto' -and @($Architecture).Count -gt 1 -and -not $DockerfileModified)) {
+        if ($BuildMethod -eq 'Auto') { Write-Verbose 'Building both architectures without Docker, since most docker setups cannot build both.' }
         return [PSCustomObject]@{ Method = 'NoDocker'; ContainerRuntime = $null }
     }
     try {
         $containerRuntime = Test-LambdaPSContainerRuntime
     }
     catch {
-        if ($BuildMethod -eq 'Auto' -and -not $LocalBuild -and ($_.FullyQualifiedErrorId -split ',')[0] -in 'DockerNotFound', 'DockerBuildxNotFound', 'DockerDaemonNotRunning') {
+        if ($BuildMethod -eq 'Auto' -and -not $LocalBuild -and -not $DockerfileModified -and ($_.FullyQualifiedErrorId -split ',')[0] -in 'DockerNotFound', 'DockerBuildxNotFound', 'DockerDaemonNotRunning') {
             Write-Verbose "Docker is not available ($($_.Exception.Message)); building without it."
             return [PSCustomObject]@{ Method = 'NoDocker'; ContainerRuntime = $null }
         }
         throw
     }
-    if ($BuildMethod -eq 'Auto' -and -not $LocalBuild -and $Architecture) {
+    if ($BuildMethod -eq 'Auto' -and -not $LocalBuild -and -not $DockerfileModified -and $Architecture) {
         $platform = if ($Architecture -eq 'arm64') { 'linux/arm64' } else { 'linux/amd64' }
         # Compared on os/architecture, so a variant such as linux/arm64/v8 counts as linux/arm64.
         $platforms = @(Get-LambdaPSDockerBuilderPlatform -Path $containerRuntime.Path) |

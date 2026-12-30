@@ -15,6 +15,7 @@ Describe 'Build-LambdaPSRuntimeImage' -Tag 'Unit' {
     BeforeEach {
         Mock 'Invoke-LambdaPSExternalTool' -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -MockWith { }
         Mock 'Get-LambdaPSDockerBuilderPlatform' -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -MockWith { }
+        Mock 'Resolve-LambdaPSDockerBuilder' -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -MockWith { }
         Mock 'Get-LambdaPSEcrImageFinding' -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -MockWith { }
         Mock 'Test-LambdaPSContainerRuntime' -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -MockWith {
             [PSCustomObject]@{ Name = 'docker'; Path = '/opt/found/bin/docker'; BuildxVersion = 'v0.0.0' }
@@ -102,7 +103,7 @@ Describe 'Build-LambdaPSRuntimeImage' -Tag 'Unit' {
             $script:ref = $Ref
             $script:pull = $Pull
             Mock 'Test-LambdaPSDockerfileModified' -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -MockWith { $Edited }.GetNewClosure()
-            $null = Build-LambdaPSRuntimeImage -Path $script:projectPath -Architecture arm64 @Splat
+            $null = Build-LambdaPSRuntimeImage -Path $script:projectPath -Architecture arm64 -BuildMethod Docker @Splat
 
             Should -Invoke -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -CommandName 'Invoke-LambdaPSExternalTool' -Times 1 -Exactly -ParameterFilter {
                 $ArgumentList[0] -eq 'run' -and $ArgumentList -contains '--rm' -and
@@ -132,19 +133,6 @@ Describe 'Build-LambdaPSRuntimeImage' -Tag 'Unit' {
             $err.Exception.Message | Should -Not -BeLike '*already pushed*'
         }
 
-        It 'says a pushed image is already pushed when it fails the check' {
-            Mock 'Test-LambdaPSDockerfileModified' -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -MockWith { $true }
-            Mock 'Invoke-LambdaPSExternalTool' -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -ParameterFilter { $ArgumentList[0] -eq 'run' } -MockWith {
-                & $script:runFails @('LAMBDAPS_RESERVED /var/task: handler.ps1 ')
-            }
-            $uri = 'registry.example.com/rt:v1'
-
-            $err = $null
-            try { $null = Build-LambdaPSRuntimeImage -Path $script:projectPath -ImageUri $uri } catch { $err = $_ }
-
-            $err.Exception.Message | Should -BeLike "*/var/task: handler.ps1*already pushed to '$uri'*"
-        }
-
         It 'Should not check a pushed image of the scaffolded Dockerfile' {
             # Act
             $null = Build-LambdaPSRuntimeImage -Path $script:projectPath -ImageUri '111122223333.dkr.ecr.us-east-1.amazonaws.com/rt:v1'
@@ -167,7 +155,7 @@ Describe 'Build-LambdaPSRuntimeImage' -Tag 'Unit' {
 
             # Act
             $err = $null
-            try { $null = Build-LambdaPSRuntimeImage -Path $script:projectPath -ImageUri $uri -WarningVariable warnings -WarningAction SilentlyContinue } catch { $err = $_ }
+            try { $null = Build-LambdaPSRuntimeImage -Path $script:projectPath -ImageUri $uri -Architecture x86_64, arm64 -BuildMethod Docker -WarningVariable warnings -WarningAction SilentlyContinue } catch { $err = $_ }
 
             # Assert
             $err.FullyQualifiedErrorId | Should -Be 'ReservedPathNotEmpty,Build-LambdaPSRuntimeImage'
@@ -185,11 +173,22 @@ Describe 'Build-LambdaPSRuntimeImage' -Tag 'Unit' {
             $uri = '111122223333.dkr.ecr.us-east-1.amazonaws.com/rt:v1'
 
             # Act
-            $result = Build-LambdaPSRuntimeImage -Path $script:projectPath -ImageUri $uri -WarningVariable warnings -WarningAction SilentlyContinue
+            $result = Build-LambdaPSRuntimeImage -Path $script:projectPath -ImageUri $uri -BuildMethod Docker -WarningVariable warnings -WarningAction SilentlyContinue
 
             # Assert
             $result.Pushed | Should -BeTrue
             "$warnings" | Should -BeLike "*'$uri' is pushed*not authorized*ecr:BatchGetImage and ecr:GetDownloadUrlForLayer*"
+        }
+
+        It 'Should refuse both architectures for a function image project' {
+            # Arrange
+            $function = [System.IO.Path]::Combine($TestDrive, 'fn-both')
+            $null = New-LambdaPSFunctionProject -Path $function -Handler handler -Target Container -PowerShellVersion '7.4.*' -WarningAction SilentlyContinue
+
+            # Act / Assert
+            { Build-LambdaPSRuntimeImage -Path $function -ImageUri '111122223333.dkr.ecr.us-east-1.amazonaws.com/fn:v1' -Architecture x86_64, arm64 } |
+                Should -Throw -ErrorId 'ContainerSingleArchitecture,Build-LambdaPSRuntimeImage'
+            Should -Invoke -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -CommandName 'Invoke-LambdaPSExternalTool' -Times 0 -Exactly
         }
 
         It 'warns and still returns the image when the check cannot run' {
@@ -243,6 +242,34 @@ Describe 'Build-LambdaPSRuntimeImage' -Tag 'Unit' {
                 $ArgumentList -contains $uri -and
                 $ArgumentList -notcontains 'rt:v1' -and
                 (@($ArgumentList | Where-Object { $_ -eq '-t' }).Count -eq 1)
+            }
+        }
+
+        It 'Should push one tarball image for both platforms on the builder -DockerBuilder names' {
+            # Arrange
+            $builder = 'mine'
+            Mock 'Resolve-LambdaPSDockerBuilder' -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -ParameterFilter { $Platform.Count -eq 2 -and $DockerBuilder -eq $builder -and -not $NeedsEmulation } -MockWith { $builder }
+            $uri = '111122223333.dkr.ecr.us-east-1.amazonaws.com/rt:v1'
+
+            # Act
+            $result = Build-LambdaPSRuntimeImage -Path $script:projectPath -ImageUri $uri -Architecture x86_64, arm64 -BuildMethod Docker -DockerBuilder $builder
+
+            # Assert
+            $result.Architectures | Should -Be @('x86_64', 'arm64')
+            Should -Invoke -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -CommandName 'Invoke-LambdaPSExternalTool' -Times 1 -Exactly -ParameterFilter {
+                $ArgumentList[0] -eq 'buildx' -and $ArgumentList[2] -eq '--builder' -and $ArgumentList[3] -eq $builder -and
+                $ArgumentList[[array]::IndexOf($ArgumentList, '--platform') + 1] -eq 'linux/amd64,linux/arm64' -and $ArgumentList -notcontains 'PWSH_SOURCE=rpm'
+            }
+            Should -Invoke -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -CommandName 'Resolve-LambdaPSDockerBuilder' -Times 1 -Exactly
+        }
+
+        It 'Should install the RPM in a single x86_64 image' {
+            # Act
+            $null = Build-LambdaPSRuntimeImage -Path $script:projectPath -ImageUri '111122223333.dkr.ecr.us-east-1.amazonaws.com/rt:v1' -BuildMethod Docker
+
+            # Assert
+            Should -Invoke -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -CommandName 'Invoke-LambdaPSExternalTool' -Times 1 -Exactly -ParameterFilter {
+                $ArgumentList[[array]::IndexOf($ArgumentList, '--build-arg') + 1] -eq 'PWSH_SOURCE=rpm'
             }
         }
     }
@@ -345,6 +372,7 @@ Describe 'Build-LambdaPSRuntimeImage' -Tag 'Unit' {
     Context 'error handling' {
         It 'throws the container-runtime preflight error before building, under -WhatIf too' {
             Mock 'Get-LambdaPSDockerBuilderPlatform' -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -MockWith { }
+        Mock 'Resolve-LambdaPSDockerBuilder' -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -MockWith { }
             Mock 'Test-LambdaPSContainerRuntime' -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -MockWith {
                 throw [System.Management.Automation.ErrorRecord]::new(
                     [System.InvalidOperationException]::new('The docker CLI was not found on PATH.'),
@@ -443,6 +471,36 @@ Describe 'Build-LambdaPSRuntimeImage' -Tag 'Unit' {
                 catch { $err = $_ }
                 $err.FullyQualifiedErrorId | Should -BeLike 'ExternalToolFailed*'
                 $err.Exception.Message | Should -Match 'Or build with -BuildMethod NoDocker, which needs no emulator\.'
+            }
+
+            It 'Should name -DockerBuilder when docker''s builder cannot build both architectures' {
+                Mock 'Invoke-LambdaPSExternalTool' -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -MockWith {
+                    $exception = [System.InvalidOperationException]::new("External tool 'docker' exited with code 1.")
+                    $exception.Data['Output'] = [string[]]@('ERROR: Multi-platform build is not supported for the docker driver.')
+                    throw [System.Management.Automation.ErrorRecord]::new($exception, 'ExternalToolFailed', [System.Management.Automation.ErrorCategory]::OperationStopped, 'docker')
+                }
+
+                $err = $null
+                try { Build-LambdaPSRuntimeImage -Path $script:projectPath -ImageUri '111122223333.dkr.ecr.us-east-1.amazonaws.com/rt:v1' -Architecture x86_64, arm64 -BuildMethod Docker }
+                catch { $err = $_ }
+
+                $err.FullyQualifiedErrorId | Should -BeLike 'ExternalToolFailed*'
+                $err.Exception.Message | Should -Match "docker's builder can't build both architectures\. Pass -DockerBuilder"
+            }
+
+            It 'Should not name the no-Docker builder for an edited Dockerfile when docker''s builder cannot build both architectures' {
+                Mock 'Test-LambdaPSDockerfileModified' -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -MockWith { $true }
+                Mock 'Invoke-LambdaPSExternalTool' -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -MockWith {
+                    $exception = [System.InvalidOperationException]::new("External tool 'docker' exited with code 1.")
+                    $exception.Data['Output'] = [string[]]@('ERROR: Multi-platform build is not supported for the docker driver.')
+                    throw [System.Management.Automation.ErrorRecord]::new($exception, 'ExternalToolFailed', [System.Management.Automation.ErrorCategory]::OperationStopped, 'docker')
+                }
+
+                $err = $null
+                try { Build-LambdaPSRuntimeImage -Path $script:projectPath -ImageUri '111122223333.dkr.ecr.us-east-1.amazonaws.com/rt:v1' -Architecture x86_64, arm64 -BuildMethod Docker }
+                catch { $err = $_ }
+
+                $err.Exception.Message | Should -Match "docker's builder can't build both architectures\. Pass -DockerBuilder with a buildx builder that can\.$"
             }
 
             # A broken Dockerfile on an arm64 Mac (the default build is cross-architecture there) must not

@@ -36,9 +36,10 @@ function New-LambdaPSRuntimeDeployment {
         The AWS calls are made with AWS.Tools cmdlets. Read-only: Get-STSCallerIdentity,
         Get-ECRImageMetadata, Get-ECRRepository, Get-ECRRepositoryPolicy, Get-ECRLoginCommand,
         Get-LMCRuntime, Get-LMCRuntimeVersion, Get-LMCRuntimeVersionList (without -RuntimeVersion) and
-        Get-LMCRuntimeAlias. State-changing: New-ECRRepository (when the repository does not exist, with
+        Get-LMCRuntimeAlias, Get-LMCRuntimeAliasList and Get-ECRImageBatch. State-changing: New-ECRRepository (when the repository does not exist, with
         immutable tags; an existing repository's tag mutability is left as it is), Set-ECRRepositoryPolicy
-        (for the pull grant), New-LMCRuntime (when the runtime does not exist), New-LMCRuntimeVersion, and New-LMCRuntimeAlias or
+        (for the pull grant), Write-ECRImage (for a no-Docker build of both architectures, to put the manifest
+        list), New-LMCRuntime (when the runtime does not exist), New-LMCRuntimeVersion, and New-LMCRuntimeAlias or
         Update-LMCRuntimeAlias.
 
         -RepositoryName is optional and defaults to -RuntimeName. An ECR repository name is stricter
@@ -69,9 +70,9 @@ function New-LambdaPSRuntimeDeployment {
         alias's architectures. A missing alias is created by the deploy, and one scheduled for
         deletion stops it with RuntimeAliasPendingDeletion; any other failed read of the alias or its
         version, such as a refused lambda:GetRuntimeAlias or lambda:GetRuntimeVersion, stops the deploy
-        with RuntimeAliasCheckFailed. The image is built
-        before the ECR repository is ensured, so a failed build leaves nothing in AWS; the push reuses
-        the local build's cache. The local build leaves an image tagged
+        with RuntimeAliasCheckFailed. A Docker build of one architecture is built before the ECR
+        repository is ensured, so a failed build leaves nothing in AWS; the push reuses the local
+        build's cache. A Docker build of both builds and pushes in one step. The local build leaves an image tagged
         <RepositoryName>:<RuntimeVersion> in the local docker store, and with docker's default builder
         the push also stores it there under its ECR image URI.
 
@@ -106,9 +107,9 @@ function New-LambdaPSRuntimeDeployment {
                                 RuntimeAliasPendingDeletion, AliasArchitectureDropped (the
                                 alias supports an architecture -Architecture does not),
                                 PwshArm64HashNotPinned
-                                (-Architecture arm64 for a pwsh version with no pinned arm64 hash),
-                                PwshX64HashNotPinned (a no-Docker x86_64 build of a pwsh version
-                                with no pinned x64 hash), PwshReleaseOlderThanAlias (the pinned
+                                (an arm64 build of a pwsh version with no pinned arm64 hash),
+                                PwshX64HashNotPinned (a no-Docker or both-architecture x86_64
+                                build of a pwsh version with no pinned x64 hash), PwshReleaseOlderThanAlias (the pinned
                                 release is older than the one the alias runs, on the same line
                                 and architecture)
           scaffold and modules  TargetOwnedByAnotherUser, IdCommandNotFound, TemplateNotFound,
@@ -123,7 +124,9 @@ function New-LambdaPSRuntimeDeployment {
                                 module's name and version exist only with another GUID than the one
                                 -IncludeModule names),
                                 ModuleInstallerNotFound, AWSToolsInstallerImportFailed
-          build and push        ExternalToolFailed, EcrDockerLoginFailed, ReservedPathNotEmpty
+          build and push        ExternalToolFailed, EcrDockerLoginFailed, ReservedPathNotEmpty,
+                                DockerBuilderNotAvailable (no builder can
+                                build both, and -Architecture or the alias asks for both)
           publish               RuntimeCreateFailed (the message names the pushed image),
                                 RuntimeVersionExists (a concurrent deploy published the same
                                 version name), RuntimeVersionNotActive, RuntimeVersionTimeout,
@@ -146,7 +149,8 @@ function New-LambdaPSRuntimeDeployment {
         the module supports, so a later module release can move a 7.* runtime to a new line: patch
         with 7.6.*. A bare 7.6 is PowerShellVersionNotSpecific. For a Docker x86_64 build the
         newest release is the newest in Microsoft's RPM repository (the module's pinned release if the
-        repository cannot be read), for arm64 or a no-Docker build the newest with a pinned tarball SHA256.
+        repository cannot be read), for arm64 or a no-Docker build the newest with a pinned tarball SHA256,
+        and for both architectures the newest pinned for both.
         If that pinned release is older than the one the alias runs, on the same line and
         architecture, the deploy stops with PwshReleaseOlderThanAlias.
     .PARAMETER IncludeModule
@@ -213,10 +217,18 @@ function New-LambdaPSRuntimeDeployment {
         with '.' or '-', and at most 63 characters together with -RuntimeName (the default name too).
         Version names are case-sensitive: 'V1' and 'v1' are different versions.
     .PARAMETER Architecture
-        The target architecture: x86_64 (default, mapped to linux/amd64) or arm64 (linux/arm64). The
-        image is built for that platform, and after publishing, the architecture the service reads
-        from the image is checked against it: a mismatch (for example a builder that cannot emit
-        linux/arm64) stops the deploy before the alias is moved. New-LambdaPSFunctionDeployment reads
+        The target architectures: x86_64 (linux/amd64), arm64 (linux/arm64), or both. Both builds one
+        image per architecture under a manifest list, so functions of either architecture can use the
+        alias. When omitted, a new runtime, or one with no alias yet, gets both (x86_64 for a
+        -ProjectPath scaffolded before 1.1.0, or an exact -PowerShellVersion release with no pinned
+        tarball hash for both). A Docker build for both falls back to x86_64, with a warning, when no
+        buildx builder here can build both (see -DockerBuilder). Pass -Architecture x86_64, arm64 to
+        fail with DockerBuilderNotAvailable instead. An existing
+        runtime gets the architectures of -RuntimeAlias's version, or for a new alias what all its
+        aliases serve when they serve the same, else x86_64. Lambda doesn't let an alias that serves both move to a version for
+        one, so pass -Architecture x86_64 for a new runtime that must stay on one.
+        After publishing, the architectures the service reads from the image are checked: one missing
+        (for example a builder that cannot emit linux/arm64) stops the deploy before the alias is moved. New-LambdaPSFunctionDeployment reads
         the same architecture from the alias's version, adopts it when -Architecture is not given, and refuses a
         mismatch -- Lambda also rejects a mismatched function when it is created, but checking first
         means the error names the runtime alias.
@@ -226,7 +238,12 @@ function New-LambdaPSRuntimeDeployment {
     .PARAMETER BuildMethod
         Auto (default): Docker when docker and buildx are installed and the daemon answers, else the
         no-Docker builder. It also uses the no-Docker builder when docker's buildx builder lists
-        no -Architecture platform, for example with no emulator registered. Docker or NoDocker: that one only.
+        no -Architecture platform, for example with no emulator registered, and always for both
+        architectures, unless the Dockerfile of -ProjectPath was edited, which only Docker can build.
+        Docker or NoDocker: that one only.
+    .PARAMETER DockerBuilder
+        Docker builds only: the buildx builder to use. Without it, a build for both picks one as
+        Build-LambdaPSRuntimeImage's help says.
     .PARAMETER ProjectPath
         Where to scaffold the runtime-image project (alias -Path). Without it, the project is scaffolded
         in a new temp folder, removed when the deploy ends, and the result's ProjectPath is empty.
@@ -243,8 +260,8 @@ function New-LambdaPSRuntimeDeployment {
     .OUTPUTS
         AWS.ToolExtras.LambdaPSRuntime.RuntimeDeployment
 
-        RuntimeArn is the runtime's ARN, to bind functions to. PowerShellVersion is the pwsh release
-        the image installs (for example 7.6.9), which -PowerShellVersion takes back. ImageDigest is the digest of the pushed image, which the version is published
+        Architectures lists the architectures built; Architecture is the first (x86_64 for both). RuntimeArn is the runtime's ARN, to bind functions to. PowerShellVersion is the pwsh release
+        the image installs (for example 7.6.9), which -PowerShellVersion takes back. ImageDigest is the digest of the pushed image (the manifest list for both), which the version is published
         by (empty, with a warning, when buildx reports none and the version is published by tag).
         ModulesStaged lists every module baked into the runtime image, as
         AWS.ToolExtras.LambdaPSRuntime.StagedModule objects (Name, and Version as a [version]),
@@ -258,8 +275,8 @@ function New-LambdaPSRuntimeDeployment {
         New-LambdaPSRuntimeDeployment -RuntimeName my-powershell-runtime -PowerShellVersion 7.6.* -RuntimeAlias default -Region us-east-1 -InformationAction Continue
 
         Runs the full flow with the ECR repository defaulted to the runtime name, alias 'default', the
-        newest pwsh 7.6 release, a version named after it (for example 7.6.9-1), and x86_64
-        architecture, showing a progress line as each stage completes.
+        newest pwsh 7.6 release, a version named after it (for example 7.6.9-1), and, for a new
+        runtime, both architectures, showing a progress line as each stage completes.
     .EXAMPLE
         New-LambdaPSRuntimeDeployment -RuntimeName my-ps -PowerShellVersion 7.6.* -RuntimeAlias test -Region us-east-1 -RepositoryName rt -IncludeModule @{ ModuleName = 'AWS.Tools.S3'; RequiredVersion = '5.0.274' } -Architecture arm64 -WhatIf
 
@@ -331,8 +348,9 @@ function New-LambdaPSRuntimeDeployment {
         [string]$RuntimeVersion,
 
         [Parameter()]
+        [ValidateNotNullOrEmpty()]
         [ValidateSet('x86_64', 'arm64')]
-        [string]$Architecture = 'x86_64',
+        [string[]]$Architecture,
 
         [Parameter()]
         [Alias('Path')]
@@ -342,6 +360,10 @@ function New-LambdaPSRuntimeDeployment {
         [Parameter()]
         [ValidateSet('Auto', 'Docker', 'NoDocker')]
         [string]$BuildMethod = 'Auto',
+
+        [Parameter()]
+        [ValidateNotNullOrWhiteSpace()]
+        [string]$DockerBuilder,
 
         [switch]$Pull
     )
@@ -464,6 +486,9 @@ function New-LambdaPSRuntimeDeployment {
         # A runtime project this module scaffolded is built as is, so edits to it ship. Its Dockerfile
         # says which pwsh it installs.
         $existingProject = -not $temporaryProject -and $null -ne $existingMarker
+        $projectPredatesBoth = $existingProject -and (Test-LambdaPSLegacyProject -Marker $existingMarker)
+        # Only Docker builds an edited Dockerfile.
+        $dockerfileEdited = $existingProject -and (Test-LambdaPSDockerfileModified -Path $ProjectPath)
         if ($existingProject) {
             $dockerfilePath = [System.IO.Path]::Combine($ProjectPath, 'Dockerfile')
             $dockerfileText = if (Test-Path -LiteralPath $dockerfilePath -PathType Leaf) { [System.IO.File]::ReadAllText($dockerfilePath) } else { '' }
@@ -485,13 +510,112 @@ function New-LambdaPSRuntimeDeployment {
 
         # Preflight (read-only; always runs, even under -WhatIf).
         # The pwsh lookup reads Microsoft's package repository, so it runs after the local checks.
-        Write-Verbose 'Preflight: check the Docker build toolchain and the runtime.'
-        $buildMethodResolved = Resolve-LambdaPSBuildMethod -BuildMethod $BuildMethod -Architecture $Architecture
+        Write-Verbose 'Preflight: check the runtime and the Docker build toolchain.'
+        # The pwsh release and a both-architecture default are shown even without -InformationAction Continue,
+        # since an unchanged command can install a new release; an -InformationAction the caller gives still applies.
+        $shownInformation = @{}
+        if (-not $PSBoundParameters.ContainsKey('InformationAction')) { $shownInformation.InformationAction = 'Continue' }
+        $lambdaCoreConfig = Get-LambdaPSClientConfig -Service LambdaCore
+        $runtimeExists = $true
+        # The alias as read for a new version; it stays null when the runtime or the alias does not exist.
+        $currentAlias = $null
+        try {
+            $null = Get-LMCRuntime -RuntimeName $RuntimeName -Region $Region -ClientConfig $lambdaCoreConfig @credentialParameter -ErrorAction Stop
+        }
+        catch {
+            if (Test-LambdaPSServiceError -ErrorRecord $_ -ErrorCode 'ResourceNotFoundException') {
+                $runtimeExists = $false
+            }
+            elseif (Test-LambdaPSServiceError -ErrorRecord $_ -ErrorCode 'AccessDeniedException') {
+                $PSCmdlet.ThrowTerminatingError((New-LambdaPSRuntimeAccessDeniedError -RuntimeName $RuntimeName -Region $Region -Exception $_.Exception))
+            }
+            else {
+                throw
+            }
+        }
+        # An alias's own Compatibility can lag its version's after a move to a wider version, so it
+        # is used only when the version is not found.
+        $getAliasArchitecture = {
+            param($Alias)
+            $aliasVersion = $null
+            try { $aliasVersion = Get-LMCRuntimeVersion -RuntimeName $RuntimeName -Name ([string]$Alias.RuntimeVersion) -Region $Region -ClientConfig $lambdaCoreConfig @credentialParameter -ErrorAction Stop }
+            catch {
+                if (-not (Test-LambdaPSServiceError -ErrorRecord $_ -ErrorCode 'ResourceNotFoundException')) {
+                    $serviceText = $_.Exception.Message.Trim()
+                    if ($serviceText -and $serviceText -notmatch '[.!?]["'')\]]*\z') { $serviceText += '.' }
+                    $serviceDetail = if ($serviceText) { ": $serviceText" } else { '.' }
+                    throw [System.Management.Automation.ErrorRecord]::new(
+                        [System.InvalidOperationException]::new(
+                            ("Could not read version '$($Alias.RuntimeVersion)' of alias '$RuntimeAlias' of runtime '$RuntimeName' in region " +
+                             "'$Region' to check its architecture$serviceDetail Nothing was built or pushed."), $_.Exception),
+                        'RuntimeAliasCheckFailed', [System.Management.Automation.ErrorCategory]::ReadError, "$RuntimeName/$RuntimeAlias")
+                }
+            }
+            [string[]]$architecture = Get-LambdaPSReportedArchitecture -Compatibility $aliasVersion.Compatibility
+            if ($architecture.Count -eq 0) { $architecture = Get-LambdaPSReportedArchitecture -Compatibility $Alias.Compatibility }
+            [PSCustomObject]@{ Architecture = $architecture; Version = $aliasVersion }
+        }
+        # Lambda never lets an alias drop an architecture, so a default never widens an existing runtime's
+        # aliases: a new runtime gets both, and an existing one keeps what its aliases serve. This read only
+        # picks the default; the alias check below fails closed.
+        $architectureDefaulted = -not $PSBoundParameters.ContainsKey('Architecture')
+        $getDefaultArchitecture = {
+            param($Alias)
+            try { (& $getAliasArchitecture $Alias).Architecture }
+            catch { Get-LambdaPSReportedArchitecture -Compatibility $Alias.Compatibility }
+        }
+        $defaultAlias = $null
+        if ($runtimeExists -and $architectureDefaulted) {
+            try { $defaultAlias = Get-LMCRuntimeAlias -RuntimeName $RuntimeName -Name $RuntimeAlias -Region $Region -ClientConfig $lambdaCoreConfig @credentialParameter -ErrorAction Stop }
+            catch { Write-Verbose "Could not read alias '$RuntimeAlias' to pick its architectures: $($_.Exception.Message)" }
+        }
+        $noAlias = -not $runtimeExists
+        if ($architectureDefaulted) {
+            [string[]]$aliasSets = @()
+            if ($runtimeExists -and $null -eq $defaultAlias) {
+                try {
+                    $aliases = @(Get-LMCRuntimeAliasList -RuntimeName $RuntimeName -Region $Region -ClientConfig $lambdaCoreConfig @credentialParameter -ErrorAction Stop |
+                            Where-Object { [string]$_.State -ne 'PENDING_DELETION' })
+                    # A runtime left without an alias, for example by a first deploy that stopped before the alias, has nothing to widen.
+                    $noAlias = $aliases.Count -eq 0
+                    $aliasSets = @($aliases | ForEach-Object { @((& $getDefaultArchitecture $_) | Sort-Object -Descending) -join ',' } | Select-Object -Unique)
+                }
+                catch {
+                    Write-Warning ("Could not list the aliases of runtime '$RuntimeName' (lambda:ListRuntimeAliases), so this builds x86_64. " +
+                        "Pass -Architecture to choose: $($_.Exception.Message)")
+                }
+            }
+            [string[]]$defaultArchitecture = if ($noAlias) {
+                $exactRelease = if ($existingProject) { $projectPwshVersion } else { $PwshVersion }
+                if ($projectPredatesBoth) {
+                    Write-Verbose "Building x86_64 only, as 1.0 did, since '$ProjectPath' was scaffolded before 1.1.0."
+                    'x86_64'
+                }
+                # An exact release without both tarball hashes builds x86_64 from the RPM, as in 1.0.
+                elseif ($exactRelease -and @('x86_64', 'arm64' | Where-Object { [string]::IsNullOrWhiteSpace((Get-LambdaPSPwshArchiveHash -PwshVersion $exactRelease -Architecture $_)) }).Count -gt 0) {
+                    Write-Verbose "Building x86_64 only, since pwsh $exactRelease has no pinned tarball hash for both architectures."
+                    'x86_64'
+                }
+                else { 'x86_64', 'arm64' }
+            }
+            elseif ($null -ne $defaultAlias) { & $getDefaultArchitecture $defaultAlias }
+            # A new alias takes the architectures all the runtime's aliases serve; when they differ, 1.0's
+            # x86_64, since promoting a wider version into another alias would widen that alias for good.
+            elseif ($aliasSets.Count -eq 1) { $aliasSets[0] -split ',' }
+            # An alias whose version reports no architecture is taken as x86_64.
+            $Architecture = if ($defaultArchitecture) { $defaultArchitecture } else { 'x86_64' }
+        }
+        $Architecture = @('x86_64', 'arm64') | Where-Object { $Architecture -contains $_ }
+        if ($architectureDefaulted -and $Architecture.Count -gt 1 -and $noAlias) {
+            Write-Information ("Preflight: building for x86_64 and arm64, since runtime '$RuntimeName' has no alias yet. Lambda doesn't " +
+                'let an alias that serves both move to a version for one; pass -Architecture x86_64 to build one.') -Tags 'LambdaPSDeploy' @shownInformation
+        }
+        $buildMethodResolved = Resolve-LambdaPSBuildMethod -BuildMethod $BuildMethod -Architecture $Architecture -DockerfileModified:$dockerfileEdited
         $noDocker = $buildMethodResolved.Method -eq 'NoDocker'
         $releaseParams = @{
             PowerShellVersion = $PowerShellVersion
             PwshVersion       = $PwshVersion
-            InstallSource     = if ($Architecture -eq 'arm64' -or $noDocker) { 'PinnedArchive' } else { 'PackageRepository' }
+            InstallSource     = if ($Architecture -contains 'arm64' -or $noDocker) { 'PinnedArchive' } else { 'PackageRepository' }
             Architecture      = $Architecture
         }
         $pwshRelease = if ($existingProject) { [PSCustomObject]@{ Version = $projectPwshVersion; Source = 'Project' } } else { Resolve-LambdaPSPwshRelease @releaseParams }
@@ -504,9 +628,9 @@ function New-LambdaPSRuntimeDeployment {
         }
         # An arm64 image installs pwsh from a tarball checked against a pinned SHA256. Without one the
         # build can only fail, after Stage 1 has scaffolded, so refuse here, under -WhatIf too.
-        # A kept project's Dockerfile carries its own arm64 hash, which Build-LambdaPSRuntimeImage checks
-        # before anything is created; the no-Docker build uses the module's pinned hashes, so it is checked here.
-        if ($Architecture -eq 'arm64' -and -not ($existingProject -and -not $noDocker) -and [string]::IsNullOrWhiteSpace((Get-LambdaPSPwshArchiveHash -PwshVersion $resolvedPwshVersion -Architecture arm64))) {
+        # A kept project's Docker build uses its Dockerfile's hashes, checked below; the no-Docker build uses
+        # the module's pinned hashes, checked here.
+        if ($Architecture -contains 'arm64' -and -not ($existingProject -and -not $noDocker) -and [string]::IsNullOrWhiteSpace((Get-LambdaPSPwshArchiveHash -PwshVersion $resolvedPwshVersion -Architecture arm64))) {
             $pinnedArm64 = @($script:Config.pwsh.ArchiveSha256.Keys | Where-Object {
                     $_.StartsWith("$PowerShellVersion.") -and
                     -not [string]::IsNullOrWhiteSpace((Get-LambdaPSPwshArchiveHash -PwshVersion $_ -Architecture arm64)) } |
@@ -520,21 +644,33 @@ function New-LambdaPSRuntimeDeployment {
                          "arm64 hash$pinnedList. Nothing was created.")),
                     'PwshArm64HashNotPinned', [System.Management.Automation.ErrorCategory]::InvalidArgument, $resolvedPwshVersion))
         }
-        if ($noDocker -and $Architecture -eq 'x86_64' -and [string]::IsNullOrWhiteSpace((Get-LambdaPSPwshArchiveHash -PwshVersion $resolvedPwshVersion -Architecture x86_64))) {
+        if ($noDocker -and $Architecture -contains 'x86_64' -and [string]::IsNullOrWhiteSpace((Get-LambdaPSPwshArchiveHash -PwshVersion $resolvedPwshVersion -Architecture x86_64))) {
             $PSCmdlet.ThrowTerminatingError((New-LambdaPSPwshX64HashNotPinnedError -PwshVersion $resolvedPwshVersion))
         }
-        # The release is shown even without -InformationAction Continue, since an unchanged command can
-        # install a new release; an -InformationAction the caller gives still applies.
-        $shownInformation = @{}
-        if (-not $PSBoundParameters.ContainsKey('InformationAction')) { $shownInformation.InformationAction = 'Continue' }
+        # Docker installs both tarballs for arm64 or both, and the build for both runs after the ECR repository exists.
+        if ($existingProject -and -not $noDocker -and $Architecture -contains 'arm64') {
+            if ($dockerfileText.Contains('__PWSH_ARM64_SHA256__')) {
+                $PSCmdlet.ThrowTerminatingError(
+                    [System.Management.Automation.ErrorRecord]::new(
+                        [System.InvalidOperationException]::new(
+                            ("The Dockerfile in '$ProjectPath' has no SHA256 for the pwsh $resolvedPwshVersion arm64 tarball (__PWSH_ARM64_SHA256__ " +
+                             'is still a placeholder). Use -Architecture x86_64, or replace the placeholder with the SHA256 of the official ' +
+                             "powershell-$resolvedPwshVersion-linux-arm64.tar.gz. Nothing was created.")),
+                        'PwshArm64HashNotPinned', [System.Management.Automation.ErrorCategory]::InvalidArgument, $ProjectPath))
+            }
+            if ($dockerfileText.Contains('__PWSH_X64_SHA256__')) {
+                $PSCmdlet.ThrowTerminatingError((New-LambdaPSPwshX64HashNotPinnedError -PwshVersion $resolvedPwshVersion))
+            }
+        }
         # An exact or kept release is not looked up above; say when the line has a newer one.
         $newerRelease = ''
         if ($pwshRelease.Source -in 'Parameter', 'Project') {
             # An arm64 or no-Docker image can install only a release whose tarball SHA256 the module pins.
             $newest = if ($releaseParams.InstallSource -eq 'PinnedArchive') {
                 @($script:Config.pwsh.ArchiveSha256.Keys | Where-Object {
-                        $_.StartsWith("$PowerShellVersion.", [System.StringComparison]::Ordinal) -and
-                        -not [string]::IsNullOrWhiteSpace((Get-LambdaPSPwshArchiveHash -PwshVersion $_ -Architecture $Architecture)) } |
+                        $release = $_
+                        $release.StartsWith("$PowerShellVersion.", [System.StringComparison]::Ordinal) -and
+                        @($Architecture | Where-Object { [string]::IsNullOrWhiteSpace((Get-LambdaPSPwshArchiveHash -PwshVersion $release -Architecture $_)) }).Count -eq 0 } |
                     Sort-Object { [version]$_ }) | Select-Object -Last 1
             }
             # An x86_64 exact release was already looked up, to check that the repository has it.
@@ -556,7 +692,7 @@ function New-LambdaPSRuntimeDeployment {
             $null = Import-LambdaPSOciBuilder
             # A kept project is built as is, so an edited Dockerfile fails DockerfileModified here, not after
             # the ECR repository exists.
-            if ($existingProject) { $null = Get-LambdaPSOciImagePlan -Path $ProjectPath -Architecture $Architecture }
+            if ($existingProject) { foreach ($platformArchitecture in $Architecture) { $null = Get-LambdaPSOciImagePlan -Path $ProjectPath -Architecture $platformArchitecture } }
         }
         else {
             $runtimeProbe = $buildMethodResolved.ContainerRuntime
@@ -583,26 +719,8 @@ function New-LambdaPSRuntimeDeployment {
         #   the alias is read and such a move is refused before anything is created.
         # - Version name: the default <pwsh release>-<n> is one past the highest n the runtime or its
         #   repository's image tags have, so running the same command again publishes a new version.
-        $lambdaCoreConfig = Get-LambdaPSClientConfig -Service LambdaCore
         $runtimeVersionDefaulted = -not $PSBoundParameters.ContainsKey('RuntimeVersion')
         if ($runtimeVersionDefaulted) { $RuntimeVersion = "$resolvedPwshVersion-1" }
-        $runtimeExists = $true
-        # The alias as read for a new version; it stays null when the runtime or the alias does not exist.
-        $currentAlias = $null
-        try {
-            $null = Get-LMCRuntime -RuntimeName $RuntimeName -Region $Region -ClientConfig $lambdaCoreConfig @credentialParameter -ErrorAction Stop
-        }
-        catch {
-            if (Test-LambdaPSServiceError -ErrorRecord $_ -ErrorCode 'ResourceNotFoundException') {
-                $runtimeExists = $false
-            }
-            elseif (Test-LambdaPSServiceError -ErrorRecord $_ -ErrorCode 'AccessDeniedException') {
-                $PSCmdlet.ThrowTerminatingError((New-LambdaPSRuntimeAccessDeniedError -RuntimeName $RuntimeName -Region $Region -Exception $_.Exception))
-            }
-            else {
-                throw
-            }
-        }
         $versionNames = @()
         if ($runtimeExists -and $runtimeVersionDefaulted) {
             try {
@@ -641,8 +759,9 @@ function New-LambdaPSRuntimeDeployment {
                             'RuntimeImageTagCheckFailed', [System.Management.Automation.ErrorCategory]::ReadError, $effectiveRepository))
                 }
             }
-            # Version names are case-sensitive. Up to 9 digits, so n stays an [int].
-            $versionPattern = "\A$([regex]::Escape($resolvedPwshVersion))-([0-9]{1,9})\z"
+            # Version names are case-sensitive. Up to 9 digits, so n stays an [int]. A both build's
+            # per-architecture tags count too, so a run that pushed only those doesn't wedge the name.
+            $versionPattern = "\A$([regex]::Escape($resolvedPwshVersion))-([0-9]{1,9})(?:-x86_64|-arm64)?\z"
             $highest = 0
             foreach ($name in $versionNames) {
                 if ($name -cmatch $versionPattern -and [int]$Matches[1] -gt $highest) { $highest = [int]$Matches[1] }
@@ -651,28 +770,6 @@ function New-LambdaPSRuntimeDeployment {
         }
         if ($runtimeVersionDefaulted) { & $assertNameLength 'version' $RuntimeVersion 63 'RuntimeVersion' 'RuntimeVersionNameTooLong' }
         if ($runtimeExists) {
-            # An alias's own Compatibility can lag its version's after a move to a wider version, so it
-            # is used only when the version is not found.
-            $getAliasArchitecture = {
-                param($Alias)
-                $aliasVersion = $null
-                try { $aliasVersion = Get-LMCRuntimeVersion -RuntimeName $RuntimeName -Name ([string]$Alias.RuntimeVersion) -Region $Region -ClientConfig $lambdaCoreConfig @credentialParameter -ErrorAction Stop }
-                catch {
-                    if (-not (Test-LambdaPSServiceError -ErrorRecord $_ -ErrorCode 'ResourceNotFoundException')) {
-                        $serviceText = $_.Exception.Message.Trim()
-                        if ($serviceText -and $serviceText -notmatch '[.!?]["'')\]]*\z') { $serviceText += '.' }
-                        $serviceDetail = if ($serviceText) { ": $serviceText" } else { '.' }
-                        throw [System.Management.Automation.ErrorRecord]::new(
-                            [System.InvalidOperationException]::new(
-                                ("Could not read version '$($Alias.RuntimeVersion)' of alias '$RuntimeAlias' of runtime '$RuntimeName' in region " +
-                                 "'$Region' to check its architecture$serviceDetail Nothing was built or pushed."), $_.Exception),
-                            'RuntimeAliasCheckFailed', [System.Management.Automation.ErrorCategory]::ReadError, "$RuntimeName/$RuntimeAlias")
-                    }
-                }
-                [string[]]$architecture = Get-LambdaPSReportedArchitecture -Compatibility $aliasVersion.Compatibility
-                if ($architecture.Count -eq 0) { $architecture = Get-LambdaPSReportedArchitecture -Compatibility $Alias.Compatibility }
-                [PSCustomObject]@{ Architecture = $architecture; Version = $aliasVersion }
-            }
             # For the RuntimeVersionExists advice only, so every read is best effort: an alias that is missing
             # or cannot be read gives no architectures, and a failed read of its version falls back to the
             # alias's own. An alias already on -RuntimeVersion needs no architecture check.
@@ -719,8 +816,8 @@ function New-LambdaPSRuntimeDeployment {
                 # alias command that completes it -- unless its image is another architecture, which is
                 # why a run stops before the alias (RuntimeImageArchitectureMismatch). A version reporting none is treated as publish does.
                 [string[]]$existingArchitecture = Get-LambdaPSReportedArchitecture -Compatibility $existingVersion.Compatibility
-                $aliasAdvice = if ($state -eq 'ACTIVE' -and $existingArchitecture.Count -gt 0 -and $existingArchitecture -notcontains $Architecture) {
-                    " Its image is [$($existingArchitecture -join ', ')], not '$Architecture'."
+                $aliasAdvice = if ($state -eq 'ACTIVE' -and $existingArchitecture.Count -gt 0 -and @($Architecture | Where-Object { $existingArchitecture -notcontains $_ }).Count -gt 0) {
+                    " Its image is [$($existingArchitecture -join ', ')], not [$($Architecture -join ', ')]."
                 }
                 elseif ($state -eq 'ACTIVE') {
                     # Lambda refuses to move an alias to a version that lacks one of its architectures, so
@@ -736,9 +833,9 @@ function New-LambdaPSRuntimeDeployment {
                         " Alias '$RuntimeAlias' already points at it."
                     }
                     elseif ($droppedArchitecture.Count -gt 0) {
-                        $keep = if ($aliasArchitecture.Count -eq 1) { "-Architecture $($aliasArchitecture[0]) or another -RuntimeAlias" } else { 'another -RuntimeAlias' }
                         (" Alias '$RuntimeAlias' cannot be moved to it: Lambda refuses an alias move that drops " +
-                         "[$($droppedArchitecture -join ', ')]. With the new -RuntimeVersion, pass $keep.")
+                         "[$($droppedArchitecture -join ', ')]. With the new -RuntimeVersion, pass -Architecture " +
+                         "$($aliasArchitecture -join ',') or another -RuntimeAlias.")
                     }
                     else {
                         (" If an earlier run published it but did not move the alias, run Update-LMCRuntimeAlias " +
@@ -752,16 +849,15 @@ function New-LambdaPSRuntimeDeployment {
                     # RuntimeVersionTimeout); running again publishes another version, so give the commands that finish this one.
                     # The version may not report its architecture yet, so the alias is checked against -Architecture.
                     [string[]]$aliasArchitecture = (& $getAliasAdviceInfo).Architecture
-                    [string[]]$droppedArchitecture = @($aliasArchitecture | Where-Object { $_ -ne $Architecture })
+                    [string[]]$droppedArchitecture = @($aliasArchitecture | Where-Object { $Architecture -notcontains $_ })
                     if ($droppedArchitecture.Count -gt 0) {
-                        $keep = if ($aliasArchitecture.Count -eq 1) { "-Architecture $($aliasArchitecture[0]) or another -RuntimeAlias" } else { 'another -RuntimeAlias' }
                         (" It is still being created, and alias '$RuntimeAlias' cannot be moved to it: Lambda refuses an alias move " +
-                         "that drops [$($droppedArchitecture -join ', ')]. With the new -RuntimeVersion, pass $keep.")
+                         "that drops [$($droppedArchitecture -join ', ')]. With the new -RuntimeVersion, pass -Architecture $($aliasArchitecture -join ',') or another -RuntimeAlias.")
                     }
                     else {
                         $commandArguments = "-Region $Region$(Get-LambdaPSCredentialArgumentText -CredentialParameter $credentialParameter)"
                         (" It is still being created; check with Get-LMCRuntimeVersion -RuntimeName $RuntimeName -Name $RuntimeVersion $commandArguments. " +
-                         "Once it is ACTIVE and its Compatibility.Architectures is '$Architecture', point the alias at it with " +
+                         "Once it is ACTIVE and its Compatibility.Architectures is [$($Architecture -join ', ')], point the alias at it with " +
                          "Update-LMCRuntimeAlias -RuntimeName $RuntimeName -Name $RuntimeAlias -RuntimeVersion $RuntimeVersion $commandArguments " +
                          '(New-LMCRuntimeAlias if the alias does not exist yet).')
                     }
@@ -811,16 +907,20 @@ function New-LambdaPSRuntimeDeployment {
                 [string[]]$aliasArchitecture = $aliasLookup.Architecture
                 # Any architecture the alias supports that the new version does not is dropped,
                 # including one of a version that supports both.
-                [string[]]$droppedArchitecture = @($aliasArchitecture | Where-Object { $_ -ne $Architecture })
+                [string[]]$droppedArchitecture = @($aliasArchitecture | Where-Object { $Architecture -notcontains $_ })
                 if ($droppedArchitecture.Count -gt 0) {
-                    $keep = if ($aliasArchitecture.Count -eq 1) { "Pass -Architecture $($aliasArchitecture[0]) or another -RuntimeAlias" } else { 'Pass another -RuntimeAlias' }
                     $PSCmdlet.ThrowTerminatingError(
                         [System.Management.Automation.ErrorRecord]::new(
                             [System.InvalidOperationException]::new(
                                 ("Alias '$RuntimeAlias' of runtime '$RuntimeName' points at a version for [$($aliasArchitecture -join ', ')], " +
-                                 "and Lambda refuses to move it to a version for '$Architecture' only, which drops " +
-                                 "[$($droppedArchitecture -join ', ')]. $keep. Nothing was built or pushed.")),
+                                 "and Lambda refuses to move it to a version for [$($Architecture -join ', ')], which drops " +
+                                 "[$($droppedArchitecture -join ', ')]. Pass -Architecture $($aliasArchitecture -join ','), leave it out, or pass another " +
+                                 '-RuntimeAlias. Nothing was built or pushed.')),
                             'AliasArchitectureDropped', [System.Management.Automation.ErrorCategory]::InvalidOperation, "$RuntimeName/$RuntimeAlias"))
+                }
+                if ($Architecture.Count -gt 1 -and $aliasArchitecture.Count -eq 1) {
+                    Write-Information ("Preflight: alias '$RuntimeAlias' moves from a version for [$($aliasArchitecture -join ', ')] to one for both. " +
+                        "Lambda doesn't let an alias that serves both move back to a version for one.") -Tags 'LambdaPSDeploy' @shownInformation
                 }
                 # A pinned release is a fallback (or arm64's newest hash), so it must not downgrade an
                 # alias that an earlier run moved to a newer release of the same line and architecture.
@@ -836,7 +936,11 @@ function New-LambdaPSRuntimeDeployment {
                 }
                 if ($aliasRelease -and [version]$aliasRelease -gt [version]$resolvedPwshVersion) {
                     # A no-Docker x86_64 build can install only pinned tarballs, so it cannot keep an RPM-only release.
-                    $keep = if ($noDocker -and $Architecture -eq 'x86_64' -and [string]::IsNullOrWhiteSpace((Get-LambdaPSPwshArchiveHash -PwshVersion $aliasRelease -Architecture x86_64))) {
+                    # A build for both installs only pinned tarballs, so only a module update can keep an unpinned release.
+                    $keep = if (@($Architecture).Count -gt 1 -and @('x86_64', 'arm64' | Where-Object { [string]::IsNullOrWhiteSpace((Get-LambdaPSPwshArchiveHash -PwshVersion $aliasRelease -Architecture $_)) }).Count -gt 0) {
+                        'Update AWS.ToolExtras.LambdaPSRuntime to keep it'
+                    }
+                    elseif ($noDocker -and $Architecture -contains 'x86_64' -and [string]::IsNullOrWhiteSpace((Get-LambdaPSPwshArchiveHash -PwshVersion $aliasRelease -Architecture x86_64))) {
                         'Build with Docker (-BuildMethod Docker) to keep it'
                     }
                     else { "Pass -PowerShellVersion $aliasRelease to keep it" }
@@ -857,33 +961,38 @@ function New-LambdaPSRuntimeDeployment {
         $previousRuntimeVersion = if ($null -ne $currentAlias) { [string]$currentAlias.RuntimeVersion }
         # Image tag: an immutable repository refuses a push over a tag only after the build, and a
         # mutable one moves the tag off the image a version may run. A missing repository has no tags.
-        $existingImage = $null
-        try {
-            $existingImage = Get-ECRImageMetadata -RepositoryName $effectiveRepository -ImageId @{ ImageTag = $RuntimeVersion } -Region $Region -ClientConfig (Get-LambdaPSClientConfig -Service ECR) @credentialParameter -ErrorAction Stop
-        }
-        catch {
-            if (-not (Test-LambdaPSServiceError -ErrorRecord $_ -ErrorCode 'ImageNotFoundException', 'RepositoryNotFoundException')) {
-                $serviceText = $_.Exception.Message.Trim()
-                if ($serviceText -and $serviceText -notmatch '[.!?]["'')\]]*\z') { $serviceText += '.' }
-                $serviceDetail = if ($serviceText) { ": $serviceText" } else { '.' }
+        # A no-Docker build for both architectures also tags each architecture's image.
+        $imageTags = @($RuntimeVersion)
+        if ($noDocker -and $Architecture.Count -gt 1) { $imageTags += @($Architecture | ForEach-Object { "$RuntimeVersion-$_" }) }
+        foreach ($imageTag in $imageTags) {
+            $existingImage = $null
+            try {
+                $existingImage = Get-ECRImageMetadata -RepositoryName $effectiveRepository -ImageId @{ ImageTag = $imageTag } -Region $Region -ClientConfig (Get-LambdaPSClientConfig -Service ECR) @credentialParameter -ErrorAction Stop
+            }
+            catch {
+                if (-not (Test-LambdaPSServiceError -ErrorRecord $_ -ErrorCode 'ImageNotFoundException', 'RepositoryNotFoundException')) {
+                    $serviceText = $_.Exception.Message.Trim()
+                    if ($serviceText -and $serviceText -notmatch '[.!?]["'')\]]*\z') { $serviceText += '.' }
+                    $serviceDetail = if ($serviceText) { ": $serviceText" } else { '.' }
+                    $PSCmdlet.ThrowTerminatingError(
+                        [System.Management.Automation.ErrorRecord]::new(
+                            [System.InvalidOperationException]::new(
+                                ("Could not read ECR repository '$effectiveRepository' in region '$Region' to check that it has no " +
+                                 "image tagged '$imageTag'$serviceDetail Nothing was built or pushed."), $_.Exception),
+                            'RuntimeImageTagCheckFailed', [System.Management.Automation.ErrorCategory]::ReadError, $effectiveRepository))
+                }
+            }
+            if ($existingImage) {
                 $PSCmdlet.ThrowTerminatingError(
                     [System.Management.Automation.ErrorRecord]::new(
                         [System.InvalidOperationException]::new(
-                            ("Could not read ECR repository '$effectiveRepository' in region '$Region' to check that it has no " +
-                             "image tagged '$RuntimeVersion'$serviceDetail Nothing was built or pushed."), $_.Exception),
-                        'RuntimeImageTagCheckFailed', [System.Management.Automation.ErrorCategory]::ReadError, $effectiveRepository))
+                            ("ECR repository '$effectiveRepository' in region '$Region' already has an image tagged '$imageTag'. " +
+                             'The deploy never pushes over a tag, so pass a new -RuntimeVersion. Nothing was built or pushed. ' +
+                             "If no runtime version runs that image, free the tag with Remove-ECRImageBatch -RepositoryName " +
+                             "$effectiveRepository -ImageId @{ ImageTag = '$imageTag' } -Region $Region" +
+                             "$(Get-LambdaPSCredentialArgumentText -CredentialParameter $credentialParameter).")),
+                        'RuntimeImageTagExists', [System.Management.Automation.ErrorCategory]::ResourceExists, $imageTag))
             }
-        }
-        if ($existingImage) {
-            $PSCmdlet.ThrowTerminatingError(
-                [System.Management.Automation.ErrorRecord]::new(
-                    [System.InvalidOperationException]::new(
-                        ("ECR repository '$effectiveRepository' in region '$Region' already has an image tagged '$RuntimeVersion'. " +
-                         'The deploy never pushes over a tag, so pass a new -RuntimeVersion. Nothing was built or pushed. ' +
-                         "If no runtime version runs that image, free the tag with Remove-ECRImageBatch -RepositoryName " +
-                         "$effectiveRepository -ImageId @{ ImageTag = '$RuntimeVersion' } -Region $Region" +
-                         "$(Get-LambdaPSCredentialArgumentText -CredentialParameter $credentialParameter).")),
-                    'RuntimeImageTagExists', [System.Management.Automation.ErrorCategory]::ResourceExists, $RuntimeVersion))
         }
 
         # ModulesStaged is read from the scaffolded project's modules/ folder after Stage 1 -- what the
@@ -944,7 +1053,8 @@ function New-LambdaPSRuntimeDeployment {
 
         # Stage 2: Build the image locally, then ensure the ECR repo, then push. Building first means a
         # failed build (for example a package that cannot install for the target platform) stops before
-        # anything exists in AWS; creating the repository first would leave an empty one behind.
+        # anything exists in AWS; creating the repository first would leave an empty one behind. A Docker
+        # build for both has no local build, so it fails after the repository exists.
         # The push build reuses BuildKit's cache from the local build, so it only exports and pushes.
         Write-Verbose "Stage 2: Build image, ensure ECR repository, push image."
         if ($declinedStage) {
@@ -960,10 +1070,26 @@ function New-LambdaPSRuntimeDeployment {
                 # A project scaffolded here builds FROM the public Lambda base image, which can't be local-only,
                 # and the deploy is online anyway, so pulling only stops a stale cached base from shipping.
                 $pullBase = $Pull -or -not $existingProject
+                # The builder is picked before anything exists in AWS. With none for both, a new runtime whose
+                # architectures were defaulted builds x86_64, as 1.0 did; anything else fails.
+                $builderParameter = @{}
+                try {
+                    $builder = Resolve-LambdaPSDockerBuilder -Path $buildMethodResolved.ContainerRuntime.Path -Platform @($Architecture | ForEach-Object { if ($_ -eq 'arm64') { 'linux/arm64' } else { 'linux/amd64' } }) -DockerBuilder $DockerBuilder -NeedsEmulation:($dockerfileEdited -or $projectPredatesBoth)
+                    if ($builder) { $builderParameter.DockerBuilder = $builder }
+                }
+                catch {
+                    if (($_.FullyQualifiedErrorId -split ',')[0] -ne 'DockerBuilderNotAvailable' -or -not ($architectureDefaulted -and $noAlias)) { throw }
+                    Write-Warning ("$($_.Exception.Message -replace ' Pass -DockerBuilder.*\z', '') So this builds x86_64 only. Pass -DockerBuilder with a " +
+                        'buildx builder that can build both, or -Architecture x86_64 to build one without this warning.')
+                    $Architecture = @('x86_64')
+                }
                 # Preflight resolved Docker; resolving Auto again could pick NoDocker past its no-Docker checks.
-                $null = Build-LambdaPSRuntimeImage -Path $ProjectPath -Architecture $Architecture -Tag "$effectiveRepository`:$RuntimeVersion" -BuildMethod Docker -Pull:$pullBase -Confirm:$false
+                # A local docker image store holds one platform, so a build for both is only pushed.
+                if ($Architecture.Count -eq 1) {
+                    $null = Build-LambdaPSRuntimeImage -Path $ProjectPath -Architecture $Architecture -Tag "$effectiveRepository`:$RuntimeVersion" -BuildMethod Docker -Pull:$pullBase @builderParameter -Confirm:$false
+                }
                 $null = Initialize-LambdaPSEcrRepository -RepositoryName $effectiveRepository -AccountId $accountId -RuntimeArn $runtimeArnForGrant -Region $Region -CredentialParameter $credentialParameter -Confirm:$false
-                $pushed = Build-LambdaPSRuntimeImage -Path $ProjectPath -Architecture $Architecture -ImageUri $imageUri -BuildMethod Docker -Pull:$pullBase -Region $Region @credentialParameter -Confirm:$false
+                $pushed = Build-LambdaPSRuntimeImage -Path $ProjectPath -Architecture $Architecture -ImageUri $imageUri -BuildMethod Docker -Pull:$pullBase @builderParameter -Region $Region @credentialParameter -Confirm:$false
             }
             # Publish exactly the image just pushed: by digest, so a tag moved in between cannot change
             # what the version runs. The tag is the fallback when buildx reported no digest.
@@ -1050,7 +1176,8 @@ function New-LambdaPSRuntimeDeployment {
             RuntimeVersion         = $RuntimeVersion
             RuntimeAlias           = $RuntimeAlias
             PreviousRuntimeVersion = $previousRuntimeVersion
-            Architecture           = $Architecture
+            Architecture           = $Architecture[0]
+            Architectures          = [string[]]$Architecture
             ModulesStaged          = $modulesStaged
             ProjectPath            = if ($temporaryProject) { $null } else { $ProjectPath }
         }

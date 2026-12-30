@@ -17,6 +17,7 @@ InModuleScope 'AWS.ToolExtras.LambdaPSRuntime' {
         BeforeEach {
             Push-Location $TestDrive
             Mock 'Get-LambdaPSDockerBuilderPlatform' -MockWith { }
+            Mock 'Resolve-LambdaPSDockerBuilder' -MockWith { }
             Mock 'Test-LambdaPSContainerRuntime' -MockWith {
                 throw [System.Management.Automation.ErrorRecord]::new(
                     [System.InvalidOperationException]::new('The docker CLI was not found on PATH.'), 'DockerNotFound',
@@ -28,6 +29,9 @@ InModuleScope 'AWS.ToolExtras.LambdaPSRuntime' {
             Mock 'Get-LMCRuntimeVersion' -MockWith { throw [LambdaPSTests.Fakes.ResourceNotFoundException]::new('Runtime version does not exist') }
             Mock 'Get-LMCRuntimeVersionList' -MockWith { }
             Mock 'Get-LMCRuntimeAlias' -MockWith { throw [LambdaPSTests.Fakes.ResourceNotFoundException]::new('Runtime alias does not exist') }
+            Mock 'Get-LMCRuntimeAliasList' -MockWith {
+                [PSCustomObject]@{ Name = 'other'; RuntimeVersion = 'v0'; Compatibility = [PSCustomObject]@{ Architectures = @('x86_64') } }
+            }
             Mock 'Get-LambdaPSPwshRepositoryRelease' -MockWith { $script:Config.pwsh.DefaultPatch[$PowerShellVersion] }
             Mock 'Get-ECRImageMetadata' -MockWith { if ($ImageId) { throw [LambdaPSTests.Fakes.ImageNotFoundException]::new('The image does not exist') } }
             Mock 'New-LambdaPSRuntimeProject' -MockWith { }
@@ -109,7 +113,7 @@ InModuleScope 'AWS.ToolExtras.LambdaPSRuntime' {
             It 'Should refuse an edited Dockerfile with DockerfileModified before the ECR repository is created' {
                 Set-Content -LiteralPath ([System.IO.Path]::Combine($script:keptPath, 'Dockerfile')) -Value "FROM x`nARG PWSH_VERSION=$($script:Config.pwsh.DefaultPatch['7.4'])`n"
 
-                { New-LambdaPSRuntimeDeployment @script:splat -ProjectPath $script:keptPath -WarningAction SilentlyContinue } |
+                { New-LambdaPSRuntimeDeployment @script:splat -ProjectPath $script:keptPath -BuildMethod NoDocker -WarningAction SilentlyContinue } |
                     Should -Throw -ErrorId 'DockerfileModified,New-LambdaPSRuntimeDeployment'
                 Should -Invoke 'Initialize-LambdaPSEcrRepository' -Times 0 -Exactly
             }
@@ -117,7 +121,7 @@ InModuleScope 'AWS.ToolExtras.LambdaPSRuntime' {
             It 'Should refuse an arm64 build of a pwsh release with no pinned arm64 hash, which the no-Docker build would need' {
                 Set-Content -LiteralPath ([System.IO.Path]::Combine($script:keptPath, 'Dockerfile')) -Value "FROM x`nARG PWSH_VERSION=7.4.99`n"
 
-                { New-LambdaPSRuntimeDeployment @script:splat -ProjectPath $script:keptPath -Architecture arm64 -WarningAction SilentlyContinue } |
+                { New-LambdaPSRuntimeDeployment @script:splat -ProjectPath $script:keptPath -Architecture arm64 -BuildMethod NoDocker -WarningAction SilentlyContinue } |
                     Should -Throw -ErrorId 'PwshArm64HashNotPinned,New-LambdaPSRuntimeDeployment'
                 Should -Invoke 'Initialize-LambdaPSEcrRepository' -Times 0 -Exactly
             }

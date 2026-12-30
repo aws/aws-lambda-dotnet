@@ -37,5 +37,5 @@ as it is, and takes precedence over the runtime's modules. For example, to put a
     }
     Publish-LMFunction @function
 
-The architecture must match the runtime alias's: Lambda accepts a mismatch, and every invoke then
-fails.
+The architecture must be one the runtime alias supports: Lambda rejects a mismatch when the
+function is created.

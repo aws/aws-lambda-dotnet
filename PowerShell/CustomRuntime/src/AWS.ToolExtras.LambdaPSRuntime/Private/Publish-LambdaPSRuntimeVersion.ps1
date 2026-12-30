@@ -22,9 +22,9 @@ function Publish-LambdaPSRuntimeVersion {
     .PARAMETER RuntimeVersion
         The immutable runtime version label to publish (for example 'v1').
     .PARAMETER Architecture
-        The CPU architecture the image is expected to be: x86_64 or arm64. After publishing, this is
-        checked against the architecture the service reports for the version, and a mismatch is a
-        terminating RuntimeImageArchitectureMismatch error.
+        The CPU architectures the image is expected to serve: x86_64, arm64 or both. After publishing, the
+        service must report each of them for the version, or it is a terminating
+        RuntimeImageArchitectureMismatch error.
 
         The service reports what it reads from the image MANIFEST: an amd64 image reports [x86_64].
         So a mismatch means the image itself was built for the wrong platform --
@@ -64,7 +64,7 @@ function Publish-LambdaPSRuntimeVersion {
 
         [Parameter(Mandatory)]
         [ValidateSet('x86_64', 'arm64')]
-        [string]$Architecture,
+        [string[]]$Architecture,
 
         [Parameter()]
         [ValidateNotNullOrWhiteSpace()]
@@ -154,7 +154,7 @@ function Publish-LambdaPSRuntimeVersion {
     $commandArguments = "-Region $Region$(Get-LambdaPSCredentialArgumentText -CredentialParameter $CredentialParameter)"
     $aliasName = if ($RuntimeAlias) { $RuntimeAlias } else { '<alias>' }
     $finishCommands = ("check with Get-LMCRuntimeVersion -RuntimeName $RuntimeName -Name $RuntimeVersion $commandArguments. " +
-        "Once it is ACTIVE and its Compatibility.Architectures is '$Architecture', point the alias at it with " +
+        "Once it is ACTIVE and its Compatibility.Architectures is [$($Architecture -join ', ')], point the alias at it with " +
         "Update-LMCRuntimeAlias -RuntimeName $RuntimeName -Name $aliasName -RuntimeVersion $RuntimeVersion $commandArguments " +
         '(New-LMCRuntimeAlias if the alias does not exist yet).')
     $wait = $script:Config.wait.RuntimeVersion
@@ -226,12 +226,12 @@ function Publish-LambdaPSRuntimeVersion {
         # The service reports one for an image it accepted; if it does not, the match cannot be
         # checked here; New-LambdaPSFunctionDeployment warns on the same condition.
         Write-Warning ("Runtime '$RuntimeName' version '$RuntimeVersion' reports no architecture, so the " +
-            "image could not be confirmed as '$Architecture'.")
+            "image could not be confirmed as [$($Architecture -join ', ')].")
     }
-    elseif ($reported -notcontains $Architecture) {
+    elseif (@($Architecture | Where-Object { $reported -notcontains $_ }).Count -gt 0) {
         throw [System.Management.Automation.ErrorRecord]::new(
             [System.InvalidOperationException]::new(
-                ("Runtime '$RuntimeName' version '$RuntimeVersion' was requested as '$Architecture', but its " +
+                ("Runtime '$RuntimeName' version '$RuntimeVersion' was requested as [$($Architecture -join ', ')], but its " +
                  "image '$ImageUri' is [$($reported -join ', ')]. The alias was NOT pointed at it. The " +
                  'image was built for the wrong platform -- check that the docker buildx builder ' +
                  "supports the target ('docker buildx ls'; arm64 on an amd64 host needs QEMU/binfmt or " +

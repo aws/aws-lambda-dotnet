@@ -111,6 +111,19 @@ InModuleScope 'AWS.ToolExtras.LambdaPSRuntime' {
                 $run.Warnings | Should -BeNullOrEmpty
             }
 
+            It 'Should return the newest release pinned for every architecture when given both' {
+                # Arrange
+                Mock 'Get-LambdaPSPwshArchiveHash' -ParameterFilter { $PwshVersion -in '7.6.6', '7.6.7' -and $Architecture -eq 'arm64' } -MockWith { 'ab' * 32 }
+                Mock 'Get-LambdaPSPwshArchiveHash' -ParameterFilter { $PwshVersion -eq '7.6.6' -and $Architecture -eq 'x86_64' } -MockWith { 'cd' * 32 }
+
+                # Act
+                $run = & $script:invokeResolve @{ PowerShellVersion = '7.6'; InstallSource = 'PinnedArchive'; Architecture = 'x86_64', 'arm64' }
+
+                # Assert
+                $run.Result.Version | Should -Be '7.6.6'
+                $run.Warnings | Should -BeLike '*but a build for both architectures installs pwsh from a tarball*newest pinned is 7.6.6*'
+            }
+
             It 'returns the pinned default when no release of the line has a hash for the architecture' {
                 $run = & $script:invokeResolve @{ PowerShellVersion = '7.6'; InstallSource = 'PinnedArchive'; Architecture = 'x86_64' }
                 $run.Result.Version | Should -Be $script:default76

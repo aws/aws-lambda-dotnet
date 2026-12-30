@@ -184,7 +184,7 @@ function script:Save-LambdaPSModuleFromRepository {
         $readme = [System.IO.File]::ReadAllText([System.IO.Path]::Combine($target, 'README.md'))
         $append = [System.IO.File]::ReadAllText([System.IO.Path]::Combine((Split-Path -Parent $PSScriptRoot), 'Templates', 'Shared', 'README.md.append'))
 
-        $readme | Should -Match "every invoke then\s+fails\.\n\n## Runtime settings"
+        $readme | Should -Match "function is created\.\n\n## Runtime settings"
         $readme.EndsWith($append, [System.StringComparison]::Ordinal) | Should -BeTrue
     }
 

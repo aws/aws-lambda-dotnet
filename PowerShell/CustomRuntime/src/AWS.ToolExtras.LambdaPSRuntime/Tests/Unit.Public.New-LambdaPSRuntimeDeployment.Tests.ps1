@@ -22,6 +22,7 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
         # Run each test from TestDrive, so a relative -ProjectPath stays there.
         Push-Location $TestDrive
         Mock 'Get-LambdaPSDockerBuilderPlatform' -ModuleName $script:moduleName -MockWith { }
+        Mock 'Resolve-LambdaPSDockerBuilder' -ModuleName $script:moduleName -MockWith { }
         Mock 'Test-LambdaPSContainerRuntime' -ModuleName $script:moduleName -MockWith {
             [PSCustomObject]@{
                 PSTypeName = 'AWS.ToolExtras.LambdaPSRuntime.ContainerRuntime'
@@ -35,6 +36,9 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
             throw [LambdaPSTests.Fakes.ResourceNotFoundException]::new('Runtime version does not exist')
         }
         Mock 'Get-LMCRuntimeVersionList' -ModuleName $script:moduleName -MockWith { }
+        Mock 'Get-LMCRuntimeAliasList' -ModuleName $script:moduleName -MockWith {
+            [PSCustomObject]@{ Name = 'other'; RuntimeVersion = 'v0'; Compatibility = [PSCustomObject]@{ Architectures = @('x86_64') } }
+        }
         # Microsoft's package repository has nothing newer than the module's pin.
         Mock 'Get-LambdaPSPwshRepositoryRelease' -ModuleName $script:moduleName -MockWith { $script:pwshConfig.DefaultPatch[$PowerShellVersion] }
         # ... and has no alias yet.
@@ -535,9 +539,20 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
             Mock 'Get-LambdaPSPwshRepositoryRelease' -ModuleName $script:moduleName -MockWith { throw 'offline' }
             Mock 'Get-LMCRuntimeAlias' -ModuleName $script:moduleName -MockWith { [PSCustomObject]@{ Name = 'default'; RuntimeVersion = 'prod-2' } }
             Mock 'Get-LMCRuntimeVersion' -ModuleName $script:moduleName -ParameterFilter { $Name -eq 'prod-2' } -MockWith { [PSCustomObject]@{ Name = 'prod-2'; ReleaseNotes = 'pwsh 7.4.999' } }
-            { New-LambdaPSRuntimeDeployment -RuntimeName my-ps -PowerShellVersion '7.4.*' -RepositoryName rt -Region us-east-1 -WarningAction SilentlyContinue } |
+            { New-LambdaPSRuntimeDeployment -RuntimeName my-ps -PowerShellVersion '7.4.*' -RepositoryName rt -Region us-east-1 -Architecture x86_64 -WarningAction SilentlyContinue } |
                 Should -Throw -ErrorId 'PwshReleaseOlderThanAlias,New-LambdaPSRuntimeDeployment'
             Should -Invoke 'Get-LMCRuntimeVersion' -ModuleName $script:moduleName -Times 1 -Exactly -ParameterFilter { $Name -eq 'prod-2' }
+        }
+
+        It 'advises a module update in PwshReleaseOlderThanAlias when the alias serves both and its release has no pinned tarball hash' {
+            Mock 'Get-LambdaPSPwshRepositoryRelease' -ModuleName $script:moduleName -MockWith { throw 'offline' }
+            Mock 'Get-LMCRuntimeAlias' -ModuleName $script:moduleName -MockWith { [PSCustomObject]@{ Name = 'default'; RuntimeVersion = 'prod-2' } }
+            Mock 'Get-LMCRuntimeVersion' -ModuleName $script:moduleName -ParameterFilter { $Name -eq 'prod-2' } -MockWith {
+                [PSCustomObject]@{ Name = 'prod-2'; ReleaseNotes = 'pwsh 7.4.999'; Compatibility = [PSCustomObject]@{ Architectures = @('x86_64', 'arm64') } }
+            }
+            $err = { New-LambdaPSRuntimeDeployment -RuntimeName my-ps -PowerShellVersion '7.4.*' -RepositoryName rt -Region us-east-1 -WarningAction SilentlyContinue } |
+                Should -Throw -ErrorId 'PwshReleaseOlderThanAlias,New-LambdaPSRuntimeDeployment' -PassThru
+            $err.Exception.Message | Should -BeLike '*Update AWS.ToolExtras.LambdaPSRuntime to keep it*'
         }
 
         It 'deploys the pinned release when the alias runs a newer release <Case>' -ForEach @(
@@ -687,6 +702,22 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
             $err.Exception.Message | Should -BeLike '*Use -Architecture x86_64, or a -PowerShellVersion release with a pinned arm64 hash. Nothing was created.'
         }
 
+        It 'Should refuse a kept Dockerfile with no <Arch> hash before creating the ECR repository, for a Docker build for both' -ForEach @(
+            @{ Arch = 'arm64'; Placeholder = 'PWSH_ARM64_SHA256'; ErrorId = 'PwshArm64HashNotPinned' }
+            @{ Arch = 'x64'; Placeholder = 'PWSH_X64_SHA256'; ErrorId = 'PwshX64HashNotPinned' }
+        ) {
+            # Arrange
+            $project = [System.IO.Path]::Combine($TestDrive, "kept-unpinned-$Arch")
+            $null = New-LambdaPSRuntimeProject -Path $project -PowerShellVersion '7.4.*' -WarningAction SilentlyContinue
+            $dockerfile = [System.IO.Path]::Combine($project, 'Dockerfile')
+            [System.IO.File]::WriteAllText($dockerfile, ([System.IO.File]::ReadAllText($dockerfile) -replace "(?m)^ARG $Placeholder=\S+", "ARG $Placeholder=__$($Placeholder)__"))
+
+            # Act / Assert
+            { New-LambdaPSRuntimeDeployment -RuntimeName my-ps -PowerShellVersion '7.4.*' -Architecture x86_64, arm64 -BuildMethod Docker -Region us-east-1 -RepositoryName rt -ProjectPath $project } |
+                Should -Throw -ErrorId "$ErrorId,New-LambdaPSRuntimeDeployment" -ExpectedMessage '*Nothing was created.'
+            Should -Invoke 'Initialize-LambdaPSEcrRepository' -ModuleName $script:moduleName -Times 0 -Exactly
+        }
+
         It 'deploys <Case>' -ForEach @(
             @{ Case = 'arm64 for a pwsh version with a pinned arm64 hash'; PwshVersion = '7.4.20'; Architecture = 'arm64' }
             @{ Case = 'x86_64 for a pwsh version with no pinned arm64 hash'; PwshVersion = '7.4.13'; Architecture = 'x86_64' }
@@ -820,7 +851,7 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
             $credentialFile = [System.IO.Path]::Combine($TestDrive, 'credentials')
             Set-Content -LiteralPath $credentialFile -Value "[dev]`naws_access_key_id = AKIAEXAMPLE`naws_secret_access_key = example"
             $splat = @{ RuntimeName = 'my-ps'; PowerShellVersion = '7.4.*'; Region = 'us-east-1'; RepositoryName = 'rt'; ProfileName = 'dev'; ProfileLocation = $credentialFile }
-            $null = New-LambdaPSRuntimeDeployment @splat
+            $null = New-LambdaPSRuntimeDeployment @splat -Architecture x86_64
 
             $hasProfile = { $CredentialParameter.ProfileName -eq 'dev' }
             Should -Invoke 'Get-STSCallerIdentity' -ModuleName $script:moduleName -Times 1 -Exactly -ParameterFilter { $ProfileName -eq 'dev' }
@@ -915,6 +946,270 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
 
             Should -Invoke 'Publish-LambdaPSRuntimeVersion' -ModuleName $script:moduleName -Times 1 -Exactly `
                 -ParameterFilter { $Architecture -eq 'arm64' }
+        }
+
+        It 'Should build a new runtime for both architectures without Docker, and say so, when -Architecture is not given' {
+            # Arrange
+            Mock 'Get-LMCRuntime' -ModuleName $script:moduleName -MockWith { throw [LambdaPSTests.Fakes.ResourceNotFoundException]::new('Runtime does not exist') }
+            Mock 'Import-LambdaPSOciBuilder' -ModuleName $script:moduleName -MockWith { }
+
+            # Act
+            $result = New-LambdaPSRuntimeDeployment -RuntimeName my-ps -PowerShellVersion '7.4.*' -Region us-east-1 -RepositoryName rt -InformationVariable info
+
+            # Assert
+            $result.Architecture | Should -Be 'x86_64'
+            $result.Architectures | Should -Be @('x86_64', 'arm64')
+            @($info | Where-Object { "$_" -like "Preflight: building for x86_64 and arm64, since runtime 'my-ps' has no alias yet.*" }).Count | Should -Be 1
+            Should -Invoke 'Build-LambdaPSRuntimeImage' -ModuleName $script:moduleName -Times 1 -Exactly -ParameterFilter {
+                ($Architecture -join ',') -eq 'x86_64,arm64' -and $BuildMethod -eq 'NoDocker' -and $ImageUri
+            }
+        }
+
+        It 'Should build a new runtime from a -ProjectPath scaffolded by module <ModuleVersion> <Case> for <Expected> when -Architecture is not given' -ForEach @(
+            @{ ModuleVersion = '1.0.0'; Expected = @('x86_64') }, @{ ModuleVersion = $null; Expected = @('x86_64') }, @{ ModuleVersion = '1.1.0'; Expected = @('x86_64', 'arm64') }
+            @{ ModuleVersion = '1.1.0'; Case = 'with an edited Dockerfile, built with Docker'; Edited = $true; Expected = @('x86_64', 'arm64') }
+            @{ ModuleVersion = '1.1.0'; Case = 'for a pwsh release with no pinned arm64 hash'; ProjectVersion = '7.4.21'; ArmUnpinned = $true; Expected = @('x86_64') }
+        ) {
+            # Arrange
+            Mock 'Import-LambdaPSOciBuilder' -ModuleName $script:moduleName -MockWith { }
+            Mock 'Get-LMCRuntime' -ModuleName $script:moduleName -MockWith { throw [LambdaPSTests.Fakes.ResourceNotFoundException]::new('Runtime does not exist') }
+            if ($ArmUnpinned) {
+                Mock 'Get-LambdaPSPwshArchiveHash' -ModuleName $script:moduleName -ParameterFilter { $PwshVersion -eq $ProjectVersion -and $Architecture -eq 'arm64' } -MockWith { $null }
+            }
+            $project = [System.IO.Path]::Combine($TestDrive, "kept-$ModuleVersion-$Edited-$ProjectVersion")
+            $projectVersion = if ($ProjectVersion) { $ProjectVersion } else { '7.4.*' }
+            $null = New-LambdaPSRuntimeProject -Path $project -PowerShellVersion $projectVersion -WarningAction SilentlyContinue
+            if ($Edited) { Add-Content -LiteralPath ([System.IO.Path]::Combine($project, 'Dockerfile')) -Value 'RUN echo edited' }
+            $markerPath = [System.IO.Path]::Combine($project, 'lambdaps-runtime.json')
+            $marker = Get-Content -LiteralPath $markerPath -Raw | ConvertFrom-Json
+            $marker.ModuleVersion = $ModuleVersion
+            $marker | ConvertTo-Json | Set-Content -LiteralPath $markerPath
+
+            # Act
+            $result = New-LambdaPSRuntimeDeployment -RuntimeName my-ps -PowerShellVersion '7.4.*' -Region us-east-1 -RepositoryName rt -ProjectPath $project
+
+            # Assert
+            $result.Architectures | Should -Be $Expected
+        }
+
+        It 'Should refuse a 1.1.0 -ProjectPath with no modules folder in preflight when -Architecture is not given' {
+            # Arrange
+            Mock 'Import-LambdaPSOciBuilder' -ModuleName $script:moduleName -MockWith { }
+            Mock 'Get-LMCRuntime' -ModuleName $script:moduleName -MockWith { throw [LambdaPSTests.Fakes.ResourceNotFoundException]::new('Runtime does not exist') }
+            $project = [System.IO.Path]::Combine($TestDrive, 'kept-no-modules')
+            $null = New-LambdaPSRuntimeProject -Path $project -PowerShellVersion '7.4.*' -WarningAction SilentlyContinue
+            Remove-Item -LiteralPath ([System.IO.Path]::Combine($project, 'modules')) -Recurse -Force
+
+            # Act / Assert
+            { New-LambdaPSRuntimeDeployment -RuntimeName my-ps -PowerShellVersion '7.4.*' -Region us-east-1 -RepositoryName rt -ProjectPath $project } |
+                Should -Throw -ErrorId 'ProjectFileNotFound,New-LambdaPSRuntimeDeployment'
+            Should -Invoke 'Build-LambdaPSRuntimeImage' -ModuleName $script:moduleName -Times 0 -Exactly
+        }
+
+        It 'Should build for the existing alias version''s [<Version>] when -Architecture is not given' -ForEach @(
+            @{ Version = @('x86_64') }, @{ Version = @('x86_64', 'arm64') }
+        ) {
+            # Arrange
+            Mock 'Import-LambdaPSOciBuilder' -ModuleName $script:moduleName -MockWith { }
+            Mock 'Get-LMCRuntimeAlias' -ModuleName $script:moduleName -MockWith {
+                [PSCustomObject]@{ Name = 'default'; RuntimeVersion = 'v1'; Compatibility = [PSCustomObject]@{ Architectures = @('x86_64') } }
+            }
+            Mock 'Get-LMCRuntimeVersion' -ModuleName $script:moduleName -ParameterFilter { $Name -ceq 'v1' } -MockWith {
+                [PSCustomObject]@{ Name = 'v1'; State = 'ACTIVE'; Compatibility = [PSCustomObject]@{ Architectures = $Version } }
+            }
+
+            # Act
+            $result = New-LambdaPSRuntimeDeployment -RuntimeName my-ps -PowerShellVersion '7.4.*' -Region us-east-1 -RepositoryName rt -RuntimeVersion v2
+
+            # Assert
+            $result.Architectures | Should -Be $Version
+        }
+
+        It 'Should build a new runtime for both with the builder it picks under -BuildMethod Docker when -Architecture is not given' {
+            # Arrange
+            Mock 'Get-LMCRuntime' -ModuleName $script:moduleName -MockWith { throw [LambdaPSTests.Fakes.ResourceNotFoundException]::new('Runtime does not exist') }
+            Mock 'Resolve-LambdaPSDockerBuilder' -ModuleName $script:moduleName -ParameterFilter { $Platform.Count -eq 2 } -MockWith { 'ci-builder' }
+
+            # Act
+            $result = New-LambdaPSRuntimeDeployment -RuntimeName my-ps -PowerShellVersion '7.4.*' -Region us-east-1 -RepositoryName rt -BuildMethod Docker
+
+            # Assert
+            $result.Architectures | Should -Be @('x86_64', 'arm64')
+            Should -Invoke 'Build-LambdaPSRuntimeImage' -ModuleName $script:moduleName -Times 1 -Exactly -ParameterFilter {
+                ($Architecture -join ',') -eq 'x86_64,arm64' -and $DockerBuilder -eq 'ci-builder' -and $ImageUri
+            }
+        }
+
+        It 'Should build a new runtime for x86_64, with a warning, when no builder can build both and -Architecture is not given' {
+            # Arrange
+            Mock 'Get-LMCRuntime' -ModuleName $script:moduleName -MockWith { throw [LambdaPSTests.Fakes.ResourceNotFoundException]::new('Runtime does not exist') }
+            Mock 'Resolve-LambdaPSDockerBuilder' -ModuleName $script:moduleName -MockWith {
+                throw [System.Management.Automation.ErrorRecord]::new([System.InvalidOperationException]::new('No docker builder here can build linux/amd64 and linux/arm64: docker''s own builder can''t. Pass -DockerBuilder ...'),
+                    'DockerBuilderNotAvailable', [System.Management.Automation.ErrorCategory]::ResourceUnavailable, $null)
+            }
+
+            # Act
+            $result = New-LambdaPSRuntimeDeployment -RuntimeName my-ps -PowerShellVersion '7.4.*' -Region us-east-1 -RepositoryName rt -BuildMethod Docker -WarningVariable warnings -WarningAction SilentlyContinue
+
+            # Assert
+            $result.Architectures | Should -Be @('x86_64')
+            "$warnings" | Should -BeLike '*docker''s own builder can''t. So this builds x86_64 only. Pass -DockerBuilder*'
+            Should -Invoke 'Build-LambdaPSRuntimeImage' -ModuleName $script:moduleName -Times 2 -Exactly -ParameterFilter { ($Architecture -join ',') -eq 'x86_64' }
+        }
+
+        It 'Should fail with DockerBuilderNotAvailable before the ECR repository is created when no builder can build both and <Case>' -ForEach @(
+            @{ Case = '-Architecture names both'; Splat = @{ Architecture = 'x86_64', 'arm64' }; AliasBoth = $false }
+            @{ Case = 'the runtime alias already serves both'; Splat = @{}; AliasBoth = $true }
+        ) {
+            # Arrange
+            if ($AliasBoth) {
+                Mock 'Get-LMCRuntimeAlias' -ModuleName $script:moduleName -MockWith {
+                    [PSCustomObject]@{ Name = 'default'; RuntimeVersion = 'v1'; Compatibility = [PSCustomObject]@{ Architectures = @('x86_64', 'arm64') } }
+                }
+                Mock 'Get-LMCRuntimeVersion' -ModuleName $script:moduleName -ParameterFilter { $Name -ceq 'v1' } -MockWith {
+                    [PSCustomObject]@{ Name = 'v1'; State = 'ACTIVE'; Compatibility = [PSCustomObject]@{ Architectures = @('x86_64', 'arm64') } }
+                }
+            }
+            else {
+                Mock 'Get-LMCRuntime' -ModuleName $script:moduleName -MockWith { throw [LambdaPSTests.Fakes.ResourceNotFoundException]::new('Runtime does not exist') }
+            }
+            Mock 'Resolve-LambdaPSDockerBuilder' -ModuleName $script:moduleName -MockWith {
+                throw [System.Management.Automation.ErrorRecord]::new([System.InvalidOperationException]::new('No docker builder here can build linux/amd64 and linux/arm64: x. Pass -DockerBuilder ...'),
+                    'DockerBuilderNotAvailable', [System.Management.Automation.ErrorCategory]::ResourceUnavailable, $null)
+            }
+
+            # Act / Assert
+            { New-LambdaPSRuntimeDeployment -RuntimeName my-ps -PowerShellVersion '7.4.*' -Region us-east-1 -RepositoryName rt -RuntimeVersion v2 -BuildMethod Docker @Splat } |
+                Should -Throw -ErrorId 'DockerBuilderNotAvailable,New-LambdaPSRuntimeDeployment' -ExpectedMessage '*-DockerBuilder*'
+            Should -Invoke 'Initialize-LambdaPSEcrRepository' -ModuleName $script:moduleName -Times 0 -Exactly
+        }
+
+        It 'Should build a new runtime for x86_64 only, and say so on the Verbose stream, when the exact pwsh release has no pinned tarball hash for both' {
+            # Arrange
+            Mock 'Get-LMCRuntime' -ModuleName $script:moduleName -MockWith { throw [LambdaPSTests.Fakes.ResourceNotFoundException]::new('Runtime does not exist') }
+            Mock 'Get-LambdaPSPwshRepositoryRelease' -ModuleName $script:moduleName -MockWith { '7.4.21', '7.4.99' }
+
+            # Act
+            $output = New-LambdaPSRuntimeDeployment -RuntimeName my-ps -PowerShellVersion 7.4.99 -Region us-east-1 -RepositoryName rt -InformationVariable info -Verbose 4>&1
+
+            # Assert
+            @($output | Where-Object { $_ -isnot [System.Management.Automation.VerboseRecord] }).Architectures | Should -Be @('x86_64')
+            @($output | Where-Object { "$_" -eq 'Building x86_64 only, since pwsh 7.4.99 has no pinned tarball hash for both architectures.' }).Count | Should -Be 1
+            @($info | Where-Object { "$_" -like '*x86_64 only*' }).Count | Should -Be 0
+        }
+
+        It 'Should say that the alias can''t go back to one architecture when -Architecture widens it to both' {
+            # Arrange
+            Mock 'Import-LambdaPSOciBuilder' -ModuleName $script:moduleName -MockWith { }
+            Mock 'Get-LMCRuntimeAlias' -ModuleName $script:moduleName -ParameterFilter { $Name -ceq 'default' } -MockWith {
+                [PSCustomObject]@{ Name = 'default'; RuntimeVersion = 'v1'; Compatibility = [PSCustomObject]@{ Architectures = @('x86_64') } }
+            }
+
+            # Act
+            $result = New-LambdaPSRuntimeDeployment -RuntimeName my-ps -PowerShellVersion '7.4.*' -Region us-east-1 -RepositoryName rt -RuntimeVersion v2 -Architecture x86_64, arm64 -InformationVariable info
+
+            # Assert
+            $result.Architectures | Should -Be @('x86_64', 'arm64')
+            @($info | Where-Object { "$_" -like "Preflight: alias 'default' moves from a version for [[]x86_64] to one for both.*" }).Count | Should -Be 1
+        }
+
+        It 'Should build a new alias of an existing runtime for <Expected> when its aliases serve <Case>' -ForEach @(
+            @{ Case = 'the same architectures'; Aliases = @(@('arm64'), @('arm64')); Expected = @('arm64') }
+            @{ Case = 'different architectures'; Aliases = @(@('x86_64', 'arm64'), @('x86_64')); Expected = @('x86_64') }
+            @{ Case = 'both, listed in either order'; Aliases = @(@('x86_64', 'arm64'), @('arm64', 'x86_64')); Expected = @('x86_64', 'arm64') }
+        ) {
+            # Arrange
+            Mock 'Import-LambdaPSOciBuilder' -ModuleName $script:moduleName -MockWith { }
+            Mock 'Get-LMCRuntimeAliasList' -ModuleName $script:moduleName -MockWith {
+                for ($i = 0; $i -lt $Aliases.Count; $i++) {
+                    [PSCustomObject]@{ Name = "a$i"; RuntimeVersion = "v$i"; Compatibility = [PSCustomObject]@{ Architectures = $Aliases[$i] } }
+                }
+            }.GetNewClosure()
+
+            # Act
+            $result = New-LambdaPSRuntimeDeployment -RuntimeName my-ps -PowerShellVersion '7.4.*' -Region us-east-1 -RepositoryName rt -RuntimeAlias test
+
+            # Assert
+            $result.Architectures | Should -Be $Expected
+        }
+
+        It 'Should build a new alias for what another alias serves when that alias''s version cannot be read' {
+            # Arrange
+            Mock 'Import-LambdaPSOciBuilder' -ModuleName $script:moduleName -MockWith { }
+            Mock 'Get-LMCRuntimeAliasList' -ModuleName $script:moduleName -MockWith {
+                [PSCustomObject]@{ Name = 'prod'; RuntimeVersion = 'v0'; Compatibility = [PSCustomObject]@{ Architectures = @('arm64') } }
+            }
+            Mock 'Get-LMCRuntimeVersion' -ModuleName $script:moduleName -ParameterFilter { $Name -ceq 'v0' } -MockWith { throw 'AccessDenied' }
+
+            # Act
+            $result = New-LambdaPSRuntimeDeployment -RuntimeName my-ps -PowerShellVersion '7.4.*' -Region us-east-1 -RepositoryName rt -RuntimeAlias test -WarningVariable warned
+
+            # Assert
+            $result.Architectures | Should -Be @('arm64')
+            $warned | Should -BeNullOrEmpty
+        }
+
+        It 'Should build an existing runtime with no alias for both architectures, and say so, when -Architecture is not given' {
+            # Arrange
+            Mock 'Import-LambdaPSOciBuilder' -ModuleName $script:moduleName -MockWith { }
+            Mock 'Get-LMCRuntimeAliasList' -ModuleName $script:moduleName -ParameterFilter { $RuntimeName -eq 'my-ps' } -MockWith { }
+
+            # Act
+            $result = New-LambdaPSRuntimeDeployment -RuntimeName my-ps -PowerShellVersion '7.4.*' -Region us-east-1 -RepositoryName rt -InformationVariable info
+
+            # Assert
+            $result.Architectures | Should -Be @('x86_64', 'arm64')
+            @($info | Where-Object { "$_" -like "Preflight: building for x86_64 and arm64, since runtime 'my-ps' has no alias yet.*" }).Count | Should -Be 1
+        }
+
+        It 'Should build x86_64 and warn when the runtime''s aliases cannot be listed' {
+            # Arrange
+            Mock 'Get-LMCRuntimeAliasList' -ModuleName $script:moduleName -ParameterFilter { $RuntimeName -eq 'my-ps' } -MockWith { throw 'AccessDenied' }
+
+            # Act
+            $result = New-LambdaPSRuntimeDeployment -RuntimeName my-ps -PowerShellVersion '7.4.*' -Region us-east-1 -RepositoryName rt -RuntimeAlias test -WarningVariable warned -WarningAction SilentlyContinue
+
+            # Assert
+            $result.Architectures | Should -Be @('x86_64')
+            @($warned | Where-Object { "$_" -like '*lambda:ListRuntimeAliases*-Architecture*' }).Count | Should -Be 1
+        }
+
+        It 'Should push a Docker build for both architectures without a local build' {
+            # Act
+            $null = New-LambdaPSRuntimeDeployment -RuntimeName my-ps -PowerShellVersion '7.4.*' -Region us-east-1 -RepositoryName rt -Architecture x86_64, arm64 -BuildMethod Docker
+
+            # Assert
+            Should -Invoke 'Build-LambdaPSRuntimeImage' -ModuleName $script:moduleName -Times 1 -Exactly -ParameterFilter { $ImageUri -and $BuildMethod -eq 'Docker' }
+            Should -Invoke 'Build-LambdaPSRuntimeImage' -ModuleName $script:moduleName -Times 0 -Exactly -ParameterFilter { $Tag }
+        }
+
+        It 'Should throw RuntimeImageTagExists when a no-Docker build for both would push over the tag v2-x86_64' {
+            # Arrange
+            Mock 'Import-LambdaPSOciBuilder' -ModuleName $script:moduleName -MockWith { }
+            Mock 'Get-ECRImageMetadata' -ModuleName $script:moduleName -MockWith {
+                if ($ImageId.ImageTag -ne 'v2-x86_64') { throw [LambdaPSTests.Fakes.ImageNotFoundException]::new('The image does not exist') }
+                [PSCustomObject]@{ ImageTags = @('v2-x86_64') }
+            }
+
+            # Act / Assert
+            { New-LambdaPSRuntimeDeployment -RuntimeName my-ps -PowerShellVersion '7.4.*' -Region us-east-1 -RepositoryName rt -RuntimeVersion v2 -Architecture x86_64, arm64 } |
+                Should -Throw -ErrorId 'RuntimeImageTagExists,New-LambdaPSRuntimeDeployment' -ExpectedMessage "*already has an image tagged 'v2-x86_64'*"
+            Should -Invoke 'New-LambdaPSRuntimeProject' -ModuleName $script:moduleName -Times 0 -Exactly
+        }
+
+        It 'Should name the version past a both build''s per-architecture tag' {
+            # Arrange
+            Mock 'Import-LambdaPSOciBuilder' -ModuleName $script:moduleName -MockWith { }
+            Mock 'Get-ECRImageMetadata' -ModuleName $script:moduleName -MockWith {
+                if ($ImageId) { throw [LambdaPSTests.Fakes.ImageNotFoundException]::new('The image does not exist') }
+                [PSCustomObject]@{ ImageTags = @("$script:defaultVersion-arm64") }
+            }
+
+            # Act
+            $result = New-LambdaPSRuntimeDeployment -RuntimeName my-ps -PowerShellVersion '7.4.*' -Region us-east-1 -RepositoryName rt -Architecture x86_64, arm64
+
+            # Assert
+            $result.RuntimeVersion | Should -Be ($script:defaultVersion -replace '-1$', '-2')
         }
     }
 
@@ -1067,7 +1362,7 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
             }
             $fakeTypes = [System.IO.Path]::Combine($PSScriptRoot, 'Helpers', 'FakeTypes.ps1')
             $project = [System.IO.Path]::Combine($TestDrive, "decline-$($Answers.Count)")
-            $command = "`$r = New-LambdaPSRuntimeDeployment -RuntimeName my-ps -RuntimeAlias default -PowerShellVersion '7.4.*' -Region us-east-1 -RepositoryName rt -RuntimeVersion v7 -ProjectPath '$project' -Confirm; 'ARN=' + `$r.RuntimeArn"
+            $command = "`$r = New-LambdaPSRuntimeDeployment -RuntimeName my-ps -RuntimeAlias default -PowerShellVersion '7.4.*' -Region us-east-1 -RepositoryName rt -RuntimeVersion v7 -ProjectPath '$project' -Architecture x86_64 -Confirm; 'ARN=' + `$r.RuntimeArn"
 
             $result = Invoke-InChildPwsh -Stub (". '$fakeTypes'`n" + $stub.ToString()) -Command $command -Answer $Answers
 
@@ -1128,7 +1423,7 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
             }
             $fakeTypes = [System.IO.Path]::Combine($PSScriptRoot, 'Helpers', 'FakeTypes.ps1')
             $project = [System.IO.Path]::Combine($TestDrive, 'confirm-rt')
-            $command = "New-LambdaPSRuntimeDeployment -RuntimeName my-ps -RuntimeAlias default -PowerShellVersion '7.4.*' -Region us-east-1 -RepositoryName rt -RuntimeVersion v7 -ProjectPath '$project' -Confirm"
+            $command = "New-LambdaPSRuntimeDeployment -RuntimeName my-ps -RuntimeAlias default -PowerShellVersion '7.4.*' -Region us-east-1 -RepositoryName rt -RuntimeVersion v7 -ProjectPath '$project' -Architecture x86_64 -Confirm"
 
             $result = Invoke-InChildPwsh -Stub (". '$fakeTypes'`n" + $stub.ToString()) -Command $command -Answer 'Y', 'Y', 'Y', 'Y'
 
@@ -1138,7 +1433,7 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
 
         It 'still runs the read-only runtime preflight under -WhatIf' {
             $splat = @{ RuntimeName = 'my-ps'; PowerShellVersion = '7.4.*'; Region = 'us-east-1'; RepositoryName = 'rt' }
-            $null = New-LambdaPSRuntimeDeployment @splat -WhatIf
+            $null = New-LambdaPSRuntimeDeployment @splat -Architecture x86_64 -WhatIf
 
             Should -Invoke 'Get-LMCRuntime' -ModuleName $script:moduleName -Times 1 -Exactly
             Should -Invoke 'Get-LMCRuntimeVersion' -ModuleName $script:moduleName -Times 1 -Exactly
@@ -1244,7 +1539,7 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
             $err.FullyQualifiedErrorId | Should -Be 'RuntimeVersionExists,New-LambdaPSRuntimeDeployment'
             $err.Exception.Message | Should -Not -BeLike '*Update-LMCRuntimeAlias*'
             # The main sentence already says to pass a new -RuntimeVersion; the advice adds only the fact.
-            $err.Exception.Message | Should -BeLike "*untouched. Its image is [[]x86_64], not 'arm64'."
+            $err.Exception.Message | Should -BeLike "*untouched. Its image is [[]x86_64], not [[]arm64]."
             ([regex]::Matches($err.Exception.Message, 'new -RuntimeVersion')).Count | Should -Be 1
             $err.Exception.Message | Should -Not -BeLike '*do not point an alias*'
         }
@@ -1285,7 +1580,7 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
 
             $err.FullyQualifiedErrorId | Should -Be 'RuntimeVersionExists,New-LambdaPSRuntimeDeployment'
             $err.Exception.Message | Should -BeLike "*version 'v1' (CREATING)*"
-            $err.Exception.Message | Should -BeLike "*untouched. It is still being created; check with Get-LMCRuntimeVersion -RuntimeName my-ps -Name v1 -Region us-east-1 -ProfileName 'dev' -ProfileLocation '$credentialFile'. Once it is ACTIVE and its Compatibility.Architectures is 'arm64', point the alias at it with Update-LMCRuntimeAlias -RuntimeName my-ps -Name default -RuntimeVersion v1 -Region us-east-1 -ProfileName 'dev' -ProfileLocation '$credentialFile' (New-LMCRuntimeAlias if the alias does not exist yet)."
+            $err.Exception.Message | Should -BeLike "*untouched. It is still being created; check with Get-LMCRuntimeVersion -RuntimeName my-ps -Name v1 -Region us-east-1 -ProfileName 'dev' -ProfileLocation '$credentialFile'. Once it is ACTIVE and its Compatibility.Architectures is [[]arm64], point the alias at it with Update-LMCRuntimeAlias -RuntimeName my-ps -Name default -RuntimeVersion v1 -Region us-east-1 -ProfileName 'dev' -ProfileLocation '$credentialFile' (New-LMCRuntimeAlias if the alias does not exist yet)."
         }
 
         # An alias already on the existing version needs no command; one on another version still gets it.
@@ -1297,7 +1592,7 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
                 [PSCustomObject]@{ Name = 'v1'; State = 'ACTIVE'; Compatibility = [PSCustomObject]@{ Architectures = @('x86_64') } }
             }
             $err = $null
-            try { New-LambdaPSRuntimeDeployment @script:splat -RuntimeVersion v1 } catch { $err = $_ }
+            try { New-LambdaPSRuntimeDeployment @script:splat -RuntimeVersion v1 -Architecture x86_64 } catch { $err = $_ }
 
             $err.FullyQualifiedErrorId | Should -Be 'RuntimeVersionExists,New-LambdaPSRuntimeDeployment'
             $err.Exception.Message | Should -BeLike "*untouched. Alias 'default' already points at it."
@@ -1357,7 +1652,7 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
         It 'stops with RuntimeVersionCheckFailed, without reading the alias, when both reads would be refused' {
             Mock 'Get-LMCRuntimeVersion' -ModuleName $script:moduleName -MockWith { throw [LambdaPSTests.Fakes.AccessDeniedException]::new('denied') }
             Mock 'Get-LMCRuntimeAlias' -ModuleName $script:moduleName -MockWith { throw [LambdaPSTests.Fakes.AccessDeniedException]::new('denied') }
-            { New-LambdaPSRuntimeDeployment @script:splat -RuntimeVersion v1 } |
+            { New-LambdaPSRuntimeDeployment @script:splat -RuntimeVersion v1 -Architecture x86_64 } |
                 Should -Throw -ErrorId 'RuntimeVersionCheckFailed,New-LambdaPSRuntimeDeployment'
             Should -Invoke 'Get-LMCRuntimeAlias' -ModuleName $script:moduleName -Times 0 -Exactly
         }
@@ -1368,7 +1663,7 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
             Mock 'Get-LMCRuntimeVersion' -ModuleName $script:moduleName -MockWith {
                 [PSCustomObject]@{ Name = 'v1'; State = 'ACTIVE'; Compatibility = [PSCustomObject]@{ Architectures = @('x86_64') } }
             }
-            { New-LambdaPSRuntimeDeployment @script:splat -RuntimeVersion v1 -Region eu-central-1 -ProfileName dev -ProfileLocation $credentialFile } |
+            { New-LambdaPSRuntimeDeployment @script:splat -RuntimeVersion v1 -Region eu-central-1 -ProfileName dev -ProfileLocation $credentialFile -Architecture x86_64 } |
                 Should -Throw -ErrorId 'RuntimeVersionExists,New-LambdaPSRuntimeDeployment'
             Should -Invoke 'Get-LMCRuntimeAlias' -ModuleName $script:moduleName -Times 1 -Exactly -ParameterFilter {
                 $Region -eq 'eu-central-1' -and $null -ne $ClientConfig -and $ProfileName -eq 'dev' -and $ProfileLocation -eq $credentialFile
@@ -1480,8 +1775,8 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
         }
 
         It 'throws AliasArchitectureDropped when -Architecture <New> drops <Dropped> from a [<Current>] alias (WhatIf: <WhatIf>)' -ForEach @(
-            @{ Current = @('x86_64'); New = 'arm64'; Dropped = 'x86_64'; WhatIf = $true; Keep = 'Pass -Architecture x86_64 or another -RuntimeAlias.' }
-            @{ Current = @('x86_64', 'arm64'); New = 'x86_64'; Dropped = 'arm64'; WhatIf = $false; Keep = 'Pass another -RuntimeAlias.' }
+            @{ Current = @('x86_64'); New = 'arm64'; Dropped = 'x86_64'; WhatIf = $true }
+            @{ Current = @('x86_64', 'arm64'); New = 'x86_64'; Dropped = 'arm64'; WhatIf = $false }
         ) {
             # Arrange
             Mock 'Get-LMCRuntimeAlias' -ModuleName $script:moduleName -MockWith {
@@ -1494,7 +1789,8 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
 
             # Assert
             $err.Exception.Message | Should -BeExactly ("Alias 'default' of runtime 'my-ps' points at a version for [$($Current -join ', ')], and Lambda " +
-                "refuses to move it to a version for '$New' only, which drops [$Dropped]. $Keep Nothing was built or pushed.")
+                "refuses to move it to a version for [$New], which drops [$Dropped]. Pass -Architecture $($Current -join ','), leave it out, " +
+                'or pass another -RuntimeAlias. Nothing was built or pushed.')
             Should -Invoke 'New-LambdaPSRuntimeProject' -ModuleName $script:moduleName -Times 0 -Exactly
         }
 
@@ -1565,13 +1861,13 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
             $err = $null
             try { New-LambdaPSRuntimeDeployment @script:splat -RuntimeVersion v1 -Architecture x86_64 -WarningVariable warnings -WarningAction SilentlyContinue } catch { $err = $_ }
 
-            $err.Exception.Message | Should -BeLike "*untouched. Its image is [[]arm64], not 'x86_64'."
+            $err.Exception.Message | Should -BeLike "*untouched. Its image is [[]arm64], not [[]x86_64]."
             @($warnings).Count | Should -Be 0
         }
 
         It 'says the alias cannot be moved to the existing version, without the Update-LMCRuntimeAlias advice, when it drops <Dropped>' -ForEach @(
             @{ AliasVersion = 'v1'; Alias = @('x86_64'); Version = @('arm64'); Architecture = 'arm64'; Dropped = 'x86_64'; Keep = '-Architecture x86_64 or another -RuntimeAlias' }
-            @{ AliasVersion = 'v1'; Alias = @('x86_64', 'arm64'); Version = @('x86_64'); Architecture = 'x86_64'; Dropped = 'arm64'; Keep = 'another -RuntimeAlias' }
+            @{ AliasVersion = 'v1'; Alias = @('x86_64', 'arm64'); Version = @('x86_64'); Architecture = 'x86_64'; Dropped = 'arm64'; Keep = '-Architecture x86_64,arm64 or another -RuntimeAlias' }
             # Version names are case-sensitive, so an alias on 'V2' is on another version than 'v2'.
             @{ AliasVersion = 'V2'; Alias = @('arm64'); Version = @('x86_64'); Architecture = 'x86_64'; Dropped = 'arm64'; Keep = '-Architecture arm64 or another -RuntimeAlias' }
         ) {
@@ -1609,7 +1905,7 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
                 Should -Throw -ErrorId 'RuntimeVersionExists,New-LambdaPSRuntimeDeployment' -PassThru
 
             # Assert
-            $err.Exception.Message | Should -BeLike "*untouched. Alias 'default' cannot be moved to it: Lambda refuses an alias move that drops ``[arm64``]. With the new -RuntimeVersion, pass another -RuntimeAlias."
+            $err.Exception.Message | Should -BeLike "*untouched. Alias 'default' cannot be moved to it: Lambda refuses an alias move that drops ``[arm64``]. With the new -RuntimeVersion, pass -Architecture x86_64,arm64 or another -RuntimeAlias."
         }
 
         It 'says the alias cannot be moved to an existing CREATING version when the alias''s version supports another architecture' {
@@ -1629,7 +1925,7 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
                 Should -Throw -ErrorId 'RuntimeVersionExists,New-LambdaPSRuntimeDeployment' -PassThru
 
             # Assert
-            $err.Exception.Message | Should -BeLike "*untouched. It is still being created, and alias 'default' cannot be moved to it: Lambda refuses an alias move that drops ``[arm64``]. With the new -RuntimeVersion, pass another -RuntimeAlias."
+            $err.Exception.Message | Should -BeLike "*untouched. It is still being created, and alias 'default' cannot be moved to it: Lambda refuses an alias move that drops ``[arm64``]. With the new -RuntimeVersion, pass -Architecture x86_64,arm64 or another -RuntimeAlias."
             $err.Exception.Message | Should -Not -BeLike '*Update-LMCRuntimeAlias*'
         }
 

@@ -68,8 +68,8 @@ function Test-LambdaPSContainerRuntime {
         if ($LASTEXITCODE -ne 0) {
             $message = "The docker CLI at '$($command.Source)' does not support 'buildx' " +
                 "(docker buildx version exited with $LASTEXITCODE). buildx is required: the image build " +
-                'uses --provenance=false, --sbom=false and oci-mediatypes=false to produce a single Docker v2 Schema 2 ' +
-                'manifest. Install the buildx plugin: see ' +
+                'uses --provenance=false, --sbom=false and oci-mediatypes=false to produce a Docker v2 Schema 2 ' +
+                'manifest per architecture. Install the buildx plugin: see ' +
                 'https://github.com/docker/buildx#installing.'
             $PSCmdlet.ThrowTerminatingError(
                 [System.Management.Automation.ErrorRecord]::new(

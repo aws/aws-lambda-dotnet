@@ -1,10 +1,10 @@
 function Build-LambdaPSRuntimeImage {
     <#
     .SYNOPSIS
-        Builds a runtime-image or container-function project into a Docker Schema 2 image.
+        Builds a runtime-image or container-function project into a Docker Schema 2 image, under a manifest list for both architectures.
     .DESCRIPTION
         Wraps 'docker buildx build' so callers never have to remember the fragile flags that
-        produce a single Docker v2 Schema 2 image. It builds a project with a Dockerfile (a
+        produce one Docker v2 Schema 2 image per architecture. It builds a project with a Dockerfile (a
         runtime image from New-LambdaPSRuntimeProject, or a container-image function from
         New-LambdaPSFunctionProject -Target Container) with provenance and SBOM attestations disabled
         and OCI media types turned off, and either loads the image locally or pushes it.
@@ -18,7 +18,8 @@ function Build-LambdaPSRuntimeImage {
 
         The exact recipe issued is:
 
-            docker buildx build --provenance=false --sbom=false [--pull] [--build-arg PWSH_SOURCE=rpm] --platform <linux/amd64|linux/arm64>
+            docker buildx build [--builder <name>] --provenance=false --sbom=false [--pull] [--build-arg PWSH_SOURCE=rpm]
+                --platform <linux/amd64|linux/arm64|linux/amd64,linux/arm64>
                 --load -t <Tag> <Path>                                                 (local)
                 --output type=image,oci-mediatypes=false,push=true --metadata-file <temp>
                 -t <ImageUri> <Path>                                                   (-ImageUri)
@@ -30,8 +31,14 @@ function Build-LambdaPSRuntimeImage {
         <registry>/<repository>@<digest>. With docker's default builder (the docker driver), the pushed
         image is also stored in the local docker image store under -ImageUri; with a docker-container
         builder, the reserved-path check below pulls it there. Remove it with
-        'docker image rm <ImageUri>' when it is not needed. An x86_64 image installs Microsoft's signed RPM
-        (PWSH_SOURCE=rpm); an arm64 image installs the pinned tarball.
+        'docker image rm <ImageUri>' when it is not needed. A single x86_64 image installs Microsoft's signed
+        RPM (PWSH_SOURCE=rpm); any other installs the pinned tarball.
+
+        For both architectures, -ImageUri is a Docker manifest list; the scaffolded Dockerfile needs no
+        emulator. The builder is, in order: -DockerBuilder, BUILDX_BUILDER, the 'docker buildx use' one,
+        docker's own when it can build both (the containerd image store, as on Docker Desktop and Docker
+        29). With none, the build fails with DockerBuilderNotAvailable. An edited Dockerfile whose final
+        stage runs a step needs a builder that emulates the other platform.
 
         After the build, a runtime image (lambdaps-runtime.json Target CMR) is checked for files in
         /opt, /var/task and /tmp, which Lambda hides at run time. A local image is listed with 'docker run
@@ -44,32 +51,36 @@ function Build-LambdaPSRuntimeImage {
         ECR repository, set its policy or log docker in to it: New-LambdaPSRuntimeDeployment does
         all three, or use New-ECRRepository, Set-ECRRepositoryPolicy and Get-ECRLoginCommand.
 
-        -BuildMethod NoDocker (or Auto, when docker or buildx is missing) builds and pushes the image
+        -BuildMethod NoDocker (or Auto, when docker or buildx is missing, and always for both architectures) builds and pushes the image
         without Docker, with the AWS.OCI.Builder library that ships in the module. It builds the recipe
         of the Dockerfile the module scaffolds (see Get-LambdaPSOciImagePlan), so it refuses a project
         whose Dockerfile was edited, and it can only push (-ImageUri). It reads an ECR authorization
         token with Get-ECRAuthorizationToken, honouring -Region, -ProfileName, -ProfileLocation and
         -Credential, instead of using docker login. It adds Microsoft's ICU libraries next to pwsh, so
-        cultures work as in the Docker image.
+        cultures work as in the Docker image. For both architectures it pushes each
+        image under -ImageUri's tag plus -x86_64 or -arm64, reads each back with Get-ECRImageBatch, then
+        puts a Docker manifest list of the two under the tag itself with Write-ECRImage.
 
-        Errors it can raise, by error ID: ProjectNotFound, DockerfileNotFound, DriveNotFound,
-        PathNotFileSystem, PwshArm64HashNotPinned, PwshX64HashNotPinned (a Docker arm64 build of a pwsh
-        release with no pinned x64 hash), DockerNotFound, DockerBuildxNotFound and
+        Errors it can raise, by error ID: LocalBuildSingleArchitecture, ContainerSingleArchitecture,
+        ProjectNotFound, DockerfileNotFound, DriveNotFound, PathNotFileSystem, PwshArm64HashNotPinned,
+        PwshX64HashNotPinned (a Docker arm64 build of a pwsh release with no pinned x64 hash),
+        DockerBuilderNotAvailable, DockerNotFound, DockerBuildxNotFound and
         DockerDaemonNotRunning (the preflight, Test-LambdaPSContainerRuntime), ExternalToolFailed (docker exited with a non-zero code),
         and ReservedPathNotEmpty (the built runtime image has files in /opt, /var/task or /tmp); for
         a no-Docker build NoDockerLocalBuild, DockerfileModified, PwshX64HashNotPinned (an x86_64 build of a
-        pwsh release with no pinned x64 hash), IcuPackageHashMismatch, OciBuilderNotFound, OciBuilderConflict
-        and OciImagePushFailed.
+        pwsh release with no pinned x64 hash), IcuPackageHashMismatch, OciBuilderNotFound, OciBuilderConflict,
+        ImageUriNotTagged (an -ImageUri without a tag, for both architectures) and OciImagePushFailed.
     .PARAMETER Path
         The project directory containing the Dockerfile. Alias: -ProjectPath.
     .PARAMETER Tag
         The local image tag (for example 'powershell-runtime:v1') to load the image into the local
         docker image store under. Use -Tag or -ImageUri.
     .PARAMETER Architecture
-        The target architecture: x86_64 (default, linux/amd64) or arm64 (linux/arm64). arm64 needs pinned
-        SHA256s for the pwsh arm64 and x64 tarballs in the Dockerfile; a project scaffolded for a pwsh version
-        without them is refused with PwshArm64HashNotPinned before docker runs, and one with only the x64 hash
-        missing with PwshX64HashNotPinned before a Docker build.
+        The target architecture: x86_64 (default, linux/amd64), arm64 (linux/arm64), or both for a runtime
+        image's -ImageUri, which pushes one image that serves both. arm64 needs pinned SHA256s for the pwsh
+        arm64 and x64 tarballs in the Dockerfile; a project scaffolded for a pwsh version without them is
+        refused with PwshArm64HashNotPinned before docker runs, and one with only the x64 hash missing with
+        PwshX64HashNotPinned before a Docker build.
     .PARAMETER ImageUri
         The fully-qualified image reference to push the image to (for example an ECR URI). Use
         -ImageUri or -Tag.
@@ -77,7 +88,12 @@ function Build-LambdaPSRuntimeImage {
         Auto (default): Docker when docker and buildx are installed and the daemon answers, else the
         no-Docker builder (-ImageUri only). It also uses the no-Docker builder when docker's buildx builder
         lists no -Architecture platform, for example with no emulator registered, and says so on the
-        Information stream (tag LambdaPSBuild) unless -InformationAction is given. Docker: always docker buildx. NoDocker: always the no-Docker builder.
+        Information stream (tag LambdaPSBuild) unless -InformationAction is given. Auto also uses it for both
+        architectures, unless the Dockerfile was edited. Docker: always docker buildx. NoDocker: always the no-Docker builder.
+    .PARAMETER DockerBuilder
+        Docker builds only: the buildx builder to use (docker buildx build --builder), for example one that
+        setup-buildx-action or 'docker buildx create' made. Without it, a build for both architectures picks
+        one as the description says.
     .PARAMETER Region
         ECR calls (a no-Docker push, or the check of an edited Dockerfile's pushed image): the ECR region. Defaults to the
         region in -ImageUri's host.
@@ -95,15 +111,16 @@ function Build-LambdaPSRuntimeImage {
         AWS.ToolExtras.LambdaPSRuntime.RuntimeImage
 
         Tag (a local build) or ImageUri (a push), ImageDigest (the pushed manifest's digest; empty for a
-        local build, or when buildx reported none), Architecture, and Pushed. Nothing under -WhatIf.
+        local build, or when buildx reported none), Architecture (x86_64 for both), Architectures, and
+        Pushed. Nothing under -WhatIf.
     .EXAMPLE
         Build-LambdaPSRuntimeImage -Path ./powershell-runtime -Tag powershell-runtime:v1
 
         Builds the project for x86_64 and loads the image into the local docker store.
     .EXAMPLE
-        Build-LambdaPSRuntimeImage -Path ./rt -Architecture arm64 -ImageUri 111122223333.dkr.ecr.us-east-1.amazonaws.com/rt:v1
+        Build-LambdaPSRuntimeImage -Path ./rt -Architecture x86_64, arm64 -ImageUri 111122223333.dkr.ecr.us-east-1.amazonaws.com/rt:v1
 
-        Builds an arm64 image and pushes it to the given ECR URI.
+        Builds an image for both architectures and pushes it to the given ECR URI.
     #>
     [CmdletBinding(SupportsShouldProcess, PositionalBinding = $false, DefaultParameterSetName = 'Local')]
     [OutputType('AWS.ToolExtras.LambdaPSRuntime.RuntimeImage')]
@@ -123,8 +140,9 @@ function Build-LambdaPSRuntimeImage {
         [string]$Tag,
 
         [Parameter()]
+        [ValidateNotNullOrEmpty()]
         [ValidateSet('x86_64', 'arm64')]
-        [string]$Architecture = 'x86_64',
+        [string[]]$Architecture = 'x86_64',
 
         [Parameter(Mandatory, ParameterSetName = 'Push')]
         [ValidateNotNullOrWhiteSpace()]
@@ -133,6 +151,10 @@ function Build-LambdaPSRuntimeImage {
         [Parameter()]
         [ValidateSet('Auto', 'Docker', 'NoDocker')]
         [string]$BuildMethod = 'Auto',
+
+        [Parameter()]
+        [ValidateNotNullOrWhiteSpace()]
+        [string]$DockerBuilder,
 
         [Parameter(ParameterSetName = 'Push')]
         [ValidateNotNullOrWhiteSpace()]
@@ -155,7 +177,15 @@ function Build-LambdaPSRuntimeImage {
 
     try {
         $push = $PSCmdlet.ParameterSetName -eq 'Push'
-        $platform = if ($Architecture -eq 'arm64') { 'linux/arm64' } else { 'linux/amd64' }
+        $Architecture = @('x86_64', 'arm64') | Where-Object { $Architecture -contains $_ }
+        $platforms = @($Architecture | ForEach-Object { if ($_ -eq 'arm64') { 'linux/arm64' } else { 'linux/amd64' } })
+        # A local docker image store holds one platform unless it is the containerd store.
+        if (-not $push -and $Architecture.Count -gt 1) {
+            $PSCmdlet.ThrowTerminatingError(
+                [System.Management.Automation.ErrorRecord]::new(
+                    [System.ArgumentException]::new('-Tag builds one architecture. Pass -Architecture x86_64 or arm64, or push both with -ImageUri.', 'Architecture'),
+                    'LocalBuildSingleArchitecture', [System.Management.Automation.ErrorCategory]::InvalidArgument, $Tag))
+        }
 
         if (-not (Test-Path -LiteralPath $Path -PathType Container)) {
             $PSCmdlet.ThrowTerminatingError(
@@ -185,7 +215,7 @@ function Build-LambdaPSRuntimeImage {
         # A version with no pinned arm64 hash is scaffolded amd64-only, with the placeholder left in the
         # Dockerfile; building it for arm64 would only fail inside docker, after the base image pull.
         $dockerfileText = [System.IO.File]::ReadAllText($dockerfilePath)
-        if ($Architecture -eq 'arm64' -and $dockerfileText.Contains('__PWSH_ARM64_SHA256__')) {
+        if ($Architecture -contains 'arm64' -and $dockerfileText.Contains('__PWSH_ARM64_SHA256__')) {
             $pwshVersion = if ($dockerfileText -match '(?m)^ARG PWSH_VERSION=(\S+)') { $Matches[1] } else { '<version>' }
             $PSCmdlet.ThrowTerminatingError(
                 [System.Management.Automation.ErrorRecord]::new(
@@ -198,21 +228,42 @@ function Build-LambdaPSRuntimeImage {
                     'PwshArm64HashNotPinned', [System.Management.Automation.ErrorCategory]::InvalidArgument, $dockerfilePath))
         }
 
+        $marker = try { Get-LambdaPSProjectMarker -Path $root } catch { $null }
+        if ($marker -and $marker.Target -eq 'Container' -and $Architecture.Count -gt 1) {
+            $PSCmdlet.ThrowTerminatingError(
+                [System.Management.Automation.ErrorRecord]::new(
+                    [System.ArgumentException]::new("'$Path' is a function image project, and Lambda doesn't run a function from an image for both architectures. Pass -Architecture x86_64 or arm64.", 'Architecture'),
+                    'ContainerSingleArchitecture', [System.Management.Automation.ErrorCategory]::InvalidArgument, $Path))
+        }
+
         # The same docker and buildx check as the deploy preflight (DockerNotFound / DockerBuildxNotFound).
         # The build runs the docker program it found, so a docker function or alias cannot stand in for it.
         # Auto falls back to the no-Docker builder only when that check fails and the image is pushed.
-        $resolved = Resolve-LambdaPSBuildMethod -BuildMethod $BuildMethod -Architecture $Architecture -LocalBuild:(-not $push)
+        $dockerfileModified = Test-LambdaPSDockerfileModified -Path $root
+        $resolved = Resolve-LambdaPSBuildMethod -BuildMethod $BuildMethod -Architecture $Architecture -LocalBuild:(-not $push) -DockerfileModified:$dockerfileModified
         if ($resolved.Method -eq 'NoDocker') {
             # Every check that reads only local files runs before ShouldProcess, so -WhatIf fails the same way.
-            $plan = Get-LambdaPSOciImagePlan -Path $root -Architecture $Architecture
+            $plans = @($Architecture | ForEach-Object { Get-LambdaPSOciImagePlan -Path $root -Architecture $_ })
             $tokenRegion = if ($Region) { $Region }
             elseif ($ImageUri -match '\A[0-9]{12}\.dkr\.ecr\.([a-z0-9-]+)\.') { $Matches[1] }
             else {
+                $advice = if ($BuildMethod -eq 'Auto' -and $Architecture.Count -gt 1) {
+                    ' Pass -BuildMethod Docker to push it with docker, using a docker-container builder or the containerd image store.'
+                }
+                elseif ($BuildMethod -eq 'Auto') { ' Pass -BuildMethod Docker to push it with docker.' }
                 $PSCmdlet.ThrowTerminatingError(
                     [System.Management.Automation.ErrorRecord]::new(
-                        [System.ArgumentException]::new("'$ImageUri' is not an Amazon ECR image URI. The no-Docker build pushes to Amazon ECR only.", 'ImageUri'),
+                        [System.ArgumentException]::new("'$ImageUri' is not an Amazon ECR image URI. The no-Docker build pushes to Amazon ECR only.$advice", 'ImageUri'),
                         'NoDockerTargetNotEcr', [System.Management.Automation.ErrorCategory]::InvalidArgument, $ImageUri))
             }
+            # Each architecture's image is pushed under the tag plus its architecture, so the URI needs a tag to extend.
+            if ($plans.Count -gt 1 -and $ImageUri -notmatch '\A[^/]+/(?<repository>[^:@]+):(?<tag>[^:/@]+)\z') {
+                $PSCmdlet.ThrowTerminatingError(
+                    [System.Management.Automation.ErrorRecord]::new(
+                        [System.ArgumentException]::new("'$ImageUri' has no tag to push both architectures under. Pass -ImageUri <repository URI>:<tag>.", 'ImageUri'),
+                        'ImageUriNotTagged', [System.Management.Automation.ErrorCategory]::InvalidArgument, $ImageUri))
+            }
+            if ($plans.Count -gt 1) { $repository, $imageTag = $Matches.repository, $Matches.tag }
             if (-not $PSCmdlet.ShouldProcess($root, "Build and push image '$ImageUri' without Docker")) {
                 return
             }
@@ -224,19 +275,32 @@ function Build-LambdaPSRuntimeImage {
             }
             $credentialParameter = Get-LambdaPSCredentialParameter -BoundParameters $PSBoundParameters -SessionState $PSCmdlet.SessionState
             $token = Get-LambdaPSEcrAuthorizationToken -Region $tokenRegion -CredentialParameter $credentialParameter
-            $digest = Invoke-LambdaPSOciImageBuild -Plan $plan -ImageUri $ImageUri -AuthorizationToken $token
+            if ($plans.Count -eq 1) {
+                $digest = Invoke-LambdaPSOciImageBuild -Plan $plans[0] -ImageUri $ImageUri -AuthorizationToken $token
+            }
+            else {
+                # The library pushes one platform per image, and only by tag.
+                $images = foreach ($plan in $plans) {
+                    $architectureUri = "$($ImageUri -replace ':[^:/@]+\z', ''):$imageTag-$($plan.Architecture)"
+                    @{ Digest = (Invoke-LambdaPSOciImageBuild -Plan $plan -ImageUri $architectureUri -AuthorizationToken $token); Architecture = $plan.Architecture }
+                }
+                # The list goes to the same account as the images, which may not be the caller's.
+                $registryId = if ($ImageUri -match '\A([0-9]{12})\.dkr\.ecr\.') { $Matches[1] }
+                $digest = Publish-LambdaPSEcrImageIndex -RepositoryName $repository -Tag $imageTag -Image $images -RegistryId $registryId -Region $tokenRegion -CredentialParameter $credentialParameter
+            }
             return [PSCustomObject]@{
-                PSTypeName   = 'AWS.ToolExtras.LambdaPSRuntime.RuntimeImage'
-                Tag          = $null
-                ImageUri     = $ImageUri
-                ImageDigest  = $digest
-                Architecture = $Architecture
-                Pushed       = $true
+                PSTypeName    = 'AWS.ToolExtras.LambdaPSRuntime.RuntimeImage'
+                Tag           = $null
+                ImageUri      = $ImageUri
+                ImageDigest   = $digest
+                Architecture  = $Architecture[0]
+                Architectures = [string[]]$Architecture
+                Pushed        = $true
             }
         }
         $containerRuntime = $resolved.ContainerRuntime
         # A Docker build for arm64 installs the tarball, and its first stage may run on an x86_64 host.
-        if ($Architecture -eq 'arm64' -and $dockerfileText.Contains('__PWSH_X64_SHA256__')) {
+        if ($Architecture -contains 'arm64' -and $dockerfileText.Contains('__PWSH_X64_SHA256__')) {
             $pwshVersion = if ($dockerfileText -match '(?m)^ARG PWSH_VERSION=(\d+\.\d+\.\d+)\s*$') { $Matches[1] } else { '0.0.0' }
             $PSCmdlet.ThrowTerminatingError((New-LambdaPSPwshX64HashNotPinnedError -PwshVersion $pwshVersion))
         }
@@ -250,8 +314,8 @@ function Build-LambdaPSRuntimeImage {
         # Docker v2 Schema 2 manifest this recipe produces.
         $dockerArgs.Add('--sbom=false')
         if ($Pull) { $dockerArgs.Add('--pull') }
-        # An x86_64 image installs Microsoft's signed RPM; the Dockerfile's default, the tarball, serves arm64.
-        if ($Architecture -eq 'x86_64') {
+        # A single x86_64 image installs Microsoft's signed RPM; the Dockerfile's default, the tarball, serves the rest.
+        if ($Architecture.Count -eq 1 -and $Architecture[0] -eq 'x86_64') {
             $dockerArgs.Add('--build-arg')
             $dockerArgs.Add('PWSH_SOURCE=rpm')
         }
@@ -272,7 +336,7 @@ function Build-LambdaPSRuntimeImage {
             $dockerArgs.Add('--load')
         }
         $dockerArgs.Add('--platform')
-        $dockerArgs.Add($platform)
+        $dockerArgs.Add($platforms -join ',')
         if ($push) {
             # On --push, tag ONLY with the registry-qualified ImageUri. Adding the bare local -t
             # $Tag as well makes buildx try to push it to docker.io/library/<Tag> too, which fails
@@ -292,6 +356,11 @@ function Build-LambdaPSRuntimeImage {
             return
         }
 
+        # A step in the final stage (an edit, or the 1.0 Dockerfile) needs an emulator to build both.
+        $needsEmulation = $dockerfileModified -or ($marker -and (Test-LambdaPSLegacyProject -Marker $marker))
+        $builderName = Resolve-LambdaPSDockerBuilder -Path $containerRuntime.Path -Platform $platforms -DockerBuilder $DockerBuilder -NeedsEmulation:$needsEmulation
+        if ($builderName) { $dockerArgs.InsertRange(2, [string[]]@('--builder', $builderName)) }
+
         $digest = $null
         try {
             Invoke-LambdaPSExternalTool -Executable $containerRuntime.Path -ArgumentList $dockerArgs.ToArray()
@@ -309,7 +378,8 @@ function Build-LambdaPSRuntimeImage {
             # only when docker's output says so; when the output is not available, it is worded conditionally,
             # since a cross-architecture build can also fail for unrelated reasons (a failed package install, say).
             $hostPlatform = if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq 'Arm64') { 'linux/arm64' } else { 'linux/amd64' }
-            if ($_.FullyQualifiedErrorId -like 'ExternalToolFailed*' -and $platform -ne $hostPlatform) {
+            $platform = @($platforms | Where-Object { $_ -ne $hostPlatform }) -join ', '
+            if ($_.FullyQualifiedErrorId -like 'ExternalToolFailed*' -and $platform) {
                 $output = $_.Exception.Data['Output']
                 $emulation = 'on Linux, register QEMU with binfmt_misc (for example: docker run --privileged --rm ' +
                     'tonistiigi/binfmt --install all); Docker Desktop includes emulation.'
@@ -317,6 +387,11 @@ function Build-LambdaPSRuntimeImage {
                 $hint = if ($null -eq $output) {
                     "The build targets $platform on a $hostPlatform host. If docker reported 'exec format error', no " +
                     "emulator is registered for ${platform}: $emulation Otherwise, see the docker output above for the failing step."
+                }
+                elseif (@($platforms).Count -gt 1 -and @($output) -match 'Multi-platform build is not supported') {
+                    # The no-Docker builder can't build an edited Dockerfile.
+                    $advice = if ($dockerfileModified) { '' } else { ', or build with -BuildMethod Auto or NoDocker, which needs no Docker' }
+                    "docker's builder can't build both architectures. Pass -DockerBuilder with a buildx builder that can$advice."
                 }
                 elseif (@($output) -match 'exec format error') {
                     "The build targets $platform on a $hostPlatform host and docker reported 'exec format error', so no " +
@@ -337,8 +412,6 @@ function Build-LambdaPSRuntimeImage {
         # RUN steps can't be judged from the Dockerfile's text, so list the built image instead. Only a
         # project marked as a runtime image is checked: a function image's code belongs in /var/task. A
         # pushed image from the scaffolded Dockerfile isn't, since that Dockerfile leaves the paths empty.
-        $marker = try { Get-LambdaPSProjectMarker -Path $root } catch { $null }
-        $dockerfileModified = Test-LambdaPSDockerfileModified -Path $root
         $ecrPush = if ($push -and $ImageUri -match '\A(?<account>[0-9]{12})\.dkr\.ecr\.(?<region>[a-z0-9-]+)\.[^/]+/(?<repository>[^:@]+)') { $Matches }
         if ($marker -and $marker.Target -eq 'CMR' -and $push -and $dockerfileModified -and $ecrPush) {
             $credentialParameter = Get-LambdaPSCredentialParameter -BoundParameters $PSBoundParameters -SessionState $PSCmdlet.SessionState
@@ -373,36 +446,39 @@ function Build-LambdaPSRuntimeImage {
             # As root, so an image's USER can't hide a folder it can't read. A push is checked from the
             # registry by the digest it returns, so neither a local copy nor a moved tag stands in for it.
             $pullPolicy = if ($push) { 'always' } else { 'never' }
-            $listArgs = @('run', '--rm', '--pull', $pullPolicy, '--network', 'none', '--user', '0', '--platform', $platform, '--entrypoint', '/bin/sh', $imageRef, '-c', $listScript)
-            try { Invoke-LambdaPSExternalTool -Executable $containerRuntime.Path -ArgumentList $listArgs }
-            catch {
-                $found = @($_.Exception.Data['Output'] | Where-Object { $_ -like 'LAMBDAPS_RESERVED *' } | ForEach-Object { $_.Substring(18).Trim() })
-                if ($found.Count -eq 0) {
-                    $reason = @($_.Exception.Data['Output'])[-1]
-                    if (-not $reason) { $reason = $_.Exception.Message }
-                    Write-Warning "Could not list /opt, /var/task and /tmp in image '$imageRef' to check that they are empty: $reason"
-                }
-                else {
-                    $pushedNote = if ($push) { " The image is already pushed to '$ImageUri': don't publish it as a runtime version." } else { '' }
-                    $PSCmdlet.ThrowTerminatingError(
-                        [System.Management.Automation.ErrorRecord]::new(
-                            [System.InvalidOperationException]::new(
-                                ("Image '$imageRef' has files in $($found -join '; '). Lambda mounts the function's code over /var/task " +
-                                 'and its layers over /opt, and starts each execution environment with an empty /tmp, so the runtime ' +
-                                 "can't use them. Install the files elsewhere (for example under /var/runtime) or remove them in the " +
-                                 "Dockerfile.$pushedNote")),
-                            'ReservedPathNotEmpty', [System.Management.Automation.ErrorCategory]::InvalidData, $imageRef))
+            foreach ($platform in $platforms) {
+                $listArgs = @('run', '--rm', '--pull', $pullPolicy, '--network', 'none', '--user', '0', '--platform', $platform, '--entrypoint', '/bin/sh', $imageRef, '-c', $listScript)
+                try { Invoke-LambdaPSExternalTool -Executable $containerRuntime.Path -ArgumentList $listArgs }
+                catch {
+                    $found = @($_.Exception.Data['Output'] | Where-Object { $_ -like 'LAMBDAPS_RESERVED *' } | ForEach-Object { $_.Substring(18).Trim() })
+                    if ($found.Count -eq 0) {
+                        $reason = @($_.Exception.Data['Output'])[-1]
+                        if (-not $reason) { $reason = $_.Exception.Message }
+                        Write-Warning "Could not list /opt, /var/task and /tmp in image '$imageRef' to check that they are empty: $reason"
+                    }
+                    else {
+                        $pushedNote = if ($push) { " The image is already pushed to '$ImageUri': don't publish it as a runtime version." } else { '' }
+                        $PSCmdlet.ThrowTerminatingError(
+                            [System.Management.Automation.ErrorRecord]::new(
+                                [System.InvalidOperationException]::new(
+                                    ("Image '$imageRef' has files in $($found -join '; '). Lambda mounts the function's code over /var/task " +
+                                     'and its layers over /opt, and starts each execution environment with an empty /tmp, so the runtime ' +
+                                     "can't use them. Install the files elsewhere (for example under /var/runtime) or remove them in the " +
+                                     "Dockerfile.$pushedNote")),
+                                'ReservedPathNotEmpty', [System.Management.Automation.ErrorCategory]::InvalidData, $imageRef))
+                    }
                 }
             }
         }
 
         [PSCustomObject]@{
-            PSTypeName   = 'AWS.ToolExtras.LambdaPSRuntime.RuntimeImage'
-            Tag          = if ($push) { $null } else { $Tag }
-            ImageUri     = if ($push) { $ImageUri } else { $null }
-            ImageDigest  = $digest
-            Architecture = $Architecture
-            Pushed       = [bool]$push
+            PSTypeName    = 'AWS.ToolExtras.LambdaPSRuntime.RuntimeImage'
+            Tag           = if ($push) { $null } else { $Tag }
+            ImageUri      = if ($push) { $ImageUri } else { $null }
+            ImageDigest   = $digest
+            Architecture  = $Architecture[0]
+            Architectures = [string[]]$Architecture
+            Pushed        = [bool]$push
         }
     }
     catch {

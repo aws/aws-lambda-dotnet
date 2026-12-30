@@ -671,7 +671,7 @@ function New-LambdaPSFunctionDeployment {
                         [System.ArgumentException]::new(
                             ("-Architecture $Architecture does not match runtime '$RuntimeName' alias " +
                              "'$RuntimeAlias', which is built for [$($runtimeArchitectures -join ', ')]. " +
-                             'Lambda would accept this function and every invoke would fail. Omit ' +
+                             'Lambda rejects this mismatch when a function is created. Omit ' +
                              '-Architecture to use the runtime''s, or bind to an alias built for ' +
                              "$Architecture.$keptHint")),
                         'ArchitectureMismatch', [System.Management.Automation.ErrorCategory]::InvalidArgument, $Architecture))
