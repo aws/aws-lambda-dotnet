@@ -65,9 +65,9 @@ function Build-LambdaPSRuntimeImage {
         The local image tag (for example 'powershell-runtime:v1') to load the image into the local
         docker image store under. Use -Tag or -ImageUri.
     .PARAMETER Architecture
-        The target architecture: x86_64 (default, linux/amd64) or arm64 (linux/arm64). arm64 needs a pinned
-        SHA256 for the pwsh arm64 tarball in the Dockerfile; a project scaffolded for a pwsh version with
-        none is refused with PwshArm64HashNotPinned before docker runs.
+        The target architecture: x86_64 (default, linux/amd64) or arm64 (linux/arm64). arm64 needs pinned
+        SHA256s for the pwsh arm64 and x64 tarballs in the Dockerfile; a project scaffolded for a pwsh version
+        without them is refused with PwshArm64HashNotPinned before docker runs.
     .PARAMETER ImageUri
         The fully-qualified image reference to push the image to (for example an ECR URI). Use
         -ImageUri or -Tag.
@@ -190,7 +190,8 @@ function Build-LambdaPSRuntimeImage {
                         ("The Dockerfile in '$Path' has no SHA256 for the pwsh $pwshVersion arm64 tarball (__PWSH_ARM64_SHA256__ is " +
                          "still a placeholder, because this module pins no arm64 hash for pwsh $pwshVersion), so it builds linux/amd64 " +
                          'only. Build with -Architecture x86_64, scaffold a pwsh version that has a pinned arm64 hash, or replace the ' +
-                         "placeholder with the SHA256 of the official powershell-$pwshVersion-linux-arm64.tar.gz.")),
+                         "placeholder, and any __PWSH_X64_SHA256__, with the SHA256s of the official powershell-$pwshVersion-linux-arm64.tar.gz " +
+                         "and powershell-$pwshVersion-linux-x64.tar.gz.")),
                     'PwshArm64HashNotPinned', [System.Management.Automation.ErrorCategory]::InvalidArgument, $dockerfilePath))
         }
 

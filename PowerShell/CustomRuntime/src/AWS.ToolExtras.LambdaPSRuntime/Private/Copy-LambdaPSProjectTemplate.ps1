@@ -12,9 +12,9 @@ function Copy-LambdaPSProjectTemplate {
         them). For every target,
         __TIMEOUT__ and __MEMORY_SIZE__ are replaced with the function timeout and memory from
         Config/function.psd1 (the READMEs carry them). The
-        __PWSH_ARM64_SHA256__ token (the CMR and Container Dockerfiles) is replaced with the module's pinned SHA256 of that
-        version's linux-arm64 release tarball; if none is pinned, the token is left in place (so an
-        arm64 build fails closed while amd64 still builds) and a warning is written. All other
+        __PWSH_ARM64_SHA256__ and __PWSH_X64_SHA256__ tokens (the CMR and Container Dockerfiles) are replaced with the
+        module's pinned SHA256s of that version's linux release tarballs; if none is pinned, the tokens are left in
+        place (so a tarball build fails closed while a single x86_64 build installs the RPM) and a warning is written. All other
         content is copied as text unchanged, except that the bootstrap and lambda-entrypoint.sh (the
         image's entrypoint) are written with LF line endings and as executable, and each -Token is
         replaced with its value. The runtime client's modules/pwsh-runtime.psd1 gets the runtime

@@ -8,8 +8,8 @@
 #   tarball (the default, and every arm64 or two-architecture build): the official release
 #     tarball, verified against a SHA256 pinned in the module, with Microsoft's ICU libraries
 #     next to it. Every RUN step is in the 'stage' stage, which runs on the build host's own
-#     platform, and the final stage only copies, so building for the other architecture needs
-#     no emulator.
+#     platform, and the final stage only copies, so building a runtime image for the other
+#     architecture needs no emulator. Steps appended below it still run on the target platform.
 #   rpm (a single x86_64 build, which Build-LambdaPSRuntimeImage selects): the Microsoft
 #     GPG-signed RPM (provenance + dependency resolution), trusted only when the signing key
 #     has the fingerprint pinned below. Its RUN steps run on linux/amd64.

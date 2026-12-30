@@ -252,6 +252,7 @@ Describe 'Build-LambdaPSRuntimeImage' -Tag 'Unit' {
                 Should -Throw -ErrorId 'PwshArm64HashNotPinned,Build-LambdaPSRuntimeImage' -PassThru
             $err.Exception.Message | Should -BeLike '*-Architecture x86_64*'
             $err.Exception.Message | Should -BeLike '*powershell-7.4.2-linux-arm64.tar.gz*'
+            $err.Exception.Message | Should -BeLike '*__PWSH_X64_SHA256__*powershell-7.4.2-linux-x64.tar.gz*'
             $err.CategoryInfo.Category | Should -Be 'InvalidArgument'
             Should -Invoke -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -CommandName 'Test-LambdaPSContainerRuntime' -Times 0 -Exactly
             Should -Invoke -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -CommandName 'Invoke-LambdaPSExternalTool' -Times 0 -Exactly
