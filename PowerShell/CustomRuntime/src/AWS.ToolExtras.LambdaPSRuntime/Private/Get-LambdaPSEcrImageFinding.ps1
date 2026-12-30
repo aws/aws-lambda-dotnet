@@ -55,13 +55,7 @@ function Get-LambdaPSEcrImageFinding {
         'application/vnd.oci.image.index.v1+json', 'application/vnd.oci.image.manifest.v1+json'
     $readManifest = {
         param([hashtable]$Id)
-        $found = Get-ECRImageBatch @ecr -ImageId $Id -AcceptedMediaType $accept @CredentialParameter -ErrorAction Stop
-        if (@($found.Images).Count -eq 0) {
-            $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new(
-                [System.InvalidOperationException]::new("ECR repository '$RepositoryName' has no image $($Id.Values -join '') to check."),
-                'ImageNotFound', [System.Management.Automation.ErrorCategory]::ObjectNotFound, $RepositoryName))
-        }
-        $found.Images[0].ImageManifest | ConvertFrom-Json
+        (Get-ECRImageBatch @ecr -ImageId $Id -AcceptedMediaType $accept @CredentialParameter -ErrorAction Stop).Images[0].ImageManifest | ConvertFrom-Json
     }
     $top = & $readManifest $ImageId
     $images = if ($top.PSObject.Properties.Name -contains 'manifests') {
@@ -103,7 +97,7 @@ function Get-LambdaPSEcrImageFinding {
                     if ($entryPath -match '\A/(opt|var/task|tmp)/') { $present[$entryPath] = $true }
                     # A later layer's file at the same path replaces the earlier one.
                     $null = $foreignAt.Remove($entryPath)
-                    if ($entry.EntryType -in 'RegularFile', 'V7RegularFile' -and $entry.Length -ge 20 -and $null -ne $entry.DataStream) {
+                    if ($entry.EntryType -in 'RegularFile', 'V7RegularFile' -and $entry.Length -ge 20) {
                         $read = $entry.DataStream.ReadAtLeast($header, 20, $false)
                         if ($read -eq 20 -and $header[0] -eq 0x7F -and $header[1] -eq 0x45 -and $header[2] -eq 0x4C -and $header[3] -eq 0x46 -and
                             ($header[18] + 256 * $header[19]) -eq $foreignMachine[$image.Platform]) {
