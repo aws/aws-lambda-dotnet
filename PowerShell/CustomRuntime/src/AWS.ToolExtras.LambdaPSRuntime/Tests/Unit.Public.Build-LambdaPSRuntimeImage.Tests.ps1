@@ -100,7 +100,7 @@ Describe 'Build-LambdaPSRuntimeImage' -Tag 'Unit' {
             $script:ref = $Ref
             $script:pull = $Pull
             Mock 'Test-LambdaPSDockerfileModified' -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -MockWith { $Edited }.GetNewClosure()
-            $null = Build-LambdaPSRuntimeImage -Path $script:projectPath -Architecture arm64 -BuildMethod Docker @Splat
+            $null = Build-LambdaPSRuntimeImage -Path $script:projectPath -Architecture arm64 @Splat
 
             Should -Invoke -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -CommandName 'Invoke-LambdaPSExternalTool' -Times 1 -Exactly -ParameterFilter {
                 $ArgumentList[0] -eq 'run' -and $ArgumentList -contains '--rm' -and
@@ -165,7 +165,7 @@ Describe 'Build-LambdaPSRuntimeImage' -Tag 'Unit' {
 
             # Act
             $err = $null
-            try { $null = Build-LambdaPSRuntimeImage -Path $script:projectPath -ImageUri $uri -Architecture arm64 -BuildMethod Docker -WarningVariable warnings -WarningAction SilentlyContinue } catch { $err = $_ }
+            try { $null = Build-LambdaPSRuntimeImage -Path $script:projectPath -ImageUri $uri -WarningVariable warnings -WarningAction SilentlyContinue } catch { $err = $_ }
 
             # Assert
             $err.FullyQualifiedErrorId | Should -Be 'ReservedPathNotEmpty,Build-LambdaPSRuntimeImage'
@@ -183,7 +183,7 @@ Describe 'Build-LambdaPSRuntimeImage' -Tag 'Unit' {
             $uri = '111122223333.dkr.ecr.us-east-1.amazonaws.com/rt:v1'
 
             # Act
-            $result = Build-LambdaPSRuntimeImage -Path $script:projectPath -ImageUri $uri -BuildMethod Docker -WarningVariable warnings -WarningAction SilentlyContinue
+            $result = Build-LambdaPSRuntimeImage -Path $script:projectPath -ImageUri $uri -WarningVariable warnings -WarningAction SilentlyContinue
 
             # Assert
             $result.Pushed | Should -BeTrue
