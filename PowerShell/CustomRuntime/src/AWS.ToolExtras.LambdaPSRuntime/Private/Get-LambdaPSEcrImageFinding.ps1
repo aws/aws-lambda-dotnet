@@ -5,8 +5,8 @@ function Get-LambdaPSEcrImageFinding {
     .DESCRIPTION
         For each platform of the image (a manifest list, or one manifest), downloads its layers with
         Get-ECRDownloadUrlForLayer, applies their whiteouts, and reports what is left under /opt, /var/task and
-        /tmp, which Lambda hides at run time. It also reads the ELF header of each file, and reports x86-64 files
-        in an arm64 image and aarch64 files in an x86_64 one, which fail only when Lambda runs them. Nothing is
+        /tmp, which Lambda hides at run time. It also reads the ELF header of each file left, and reports x86-64
+        files in an arm64 image and aarch64 files in an x86_64 one, which fail only when Lambda runs them. Nothing is
         run, so it works for every platform on any host.
     .PARAMETER RepositoryName
         The ECR repository that holds the image.
@@ -57,9 +57,9 @@ function Get-LambdaPSEcrImageFinding {
         param([hashtable]$Id)
         $found = Get-ECRImageBatch @ecr -ImageId $Id -AcceptedMediaType $accept @CredentialParameter -ErrorAction Stop
         if (@($found.Images).Count -eq 0) {
-            throw [System.Management.Automation.ErrorRecord]::new(
+            $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new(
                 [System.InvalidOperationException]::new("ECR repository '$RepositoryName' has no image $($Id.Values -join '') to check."),
-                'ImageNotFound', [System.Management.Automation.ErrorCategory]::ObjectNotFound, $RepositoryName)
+                'ImageNotFound', [System.Management.Automation.ErrorCategory]::ObjectNotFound, $RepositoryName))
         }
         $found.Images[0].ImageManifest | ConvertFrom-Json
     }
@@ -82,6 +82,7 @@ function Get-LambdaPSEcrImageFinding {
     $header = [byte[]]::new(20)
     foreach ($image in $images) {
         $present = [System.Collections.Generic.Dictionary[string, bool]]::new([System.StringComparer]::Ordinal)
+        $foreignAt = [System.Collections.Generic.Dictionary[string, bool]]::new([System.StringComparer]::Ordinal)
         foreach ($layer in $image.Manifest.layers) {
             $url = (Get-ECRDownloadUrlForLayer @ecr -LayerDigest $layer.digest @CredentialParameter -ErrorAction Stop).DownloadUrl
             $stream = Open-LambdaPSLayerStream -Url $url
@@ -94,15 +95,19 @@ function Get-LambdaPSEcrImageFinding {
                     # Whiteouts remove what a lower layer added, whole folders included.
                     if ($leaf.StartsWith('.wh.', [System.StringComparison]::Ordinal)) {
                         $gone = if ($leaf -ceq '.wh..wh..opq') { "$folder/" } else { "$folder/$($leaf.Substring(4))" }
-                        foreach ($key in @($present.Keys)) { if ($key -ceq $gone -or $key.StartsWith($gone.TrimEnd('/') + '/', [System.StringComparison]::Ordinal)) { $null = $present.Remove($key) } }
+                        foreach ($seen in $present, $foreignAt) {
+                            foreach ($key in @($seen.Keys)) { if ($key -ceq $gone -or $key.StartsWith($gone.TrimEnd('/') + '/', [System.StringComparison]::Ordinal)) { $null = $seen.Remove($key) } }
+                        }
                         continue
                     }
                     if ($entryPath -match '\A/(opt|var/task|tmp)/') { $present[$entryPath] = $true }
+                    # A later layer's file at the same path replaces the earlier one.
+                    $null = $foreignAt.Remove($entryPath)
                     if ($entry.EntryType -in 'RegularFile', 'V7RegularFile' -and $entry.Length -ge 20 -and $null -ne $entry.DataStream) {
                         $read = $entry.DataStream.ReadAtLeast($header, 20, $false)
                         if ($read -eq 20 -and $header[0] -eq 0x7F -and $header[1] -eq 0x45 -and $header[2] -eq 0x4C -and $header[3] -eq 0x46 -and
                             ($header[18] + 256 * $header[19]) -eq $foreignMachine[$image.Platform]) {
-                            $foreign.Add("$($image.Platform): $entryPath")
+                            $foreignAt[$entryPath] = $true
                         }
                     }
                 }
@@ -110,6 +115,7 @@ function Get-LambdaPSEcrImageFinding {
             finally { $reader.Dispose() }
         }
         foreach ($entryPath in @($present.Keys | Sort-Object)) { $reserved.Add("$($image.Platform): $entryPath") }
+        foreach ($entryPath in @($foreignAt.Keys | Sort-Object)) { $foreign.Add("$($image.Platform): $entryPath") }
     }
     [PSCustomObject]@{ ReservedPath = $reserved.ToArray(); ForeignExecutable = $foreign.ToArray() }
 }

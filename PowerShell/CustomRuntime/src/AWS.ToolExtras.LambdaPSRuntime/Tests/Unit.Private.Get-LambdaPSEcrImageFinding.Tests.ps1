@@ -49,6 +49,9 @@ InModuleScope 'AWS.ToolExtras.LambdaPSRuntime' {
             @{ Case = 'a file left in /tmp'
                Layers = @([ordered]@{ 'tmp/cache.bin' = 'text' })
                Reserved = @('linux/arm64: /tmp/cache.bin'); Foreign = @() }
+            @{ Case = 'nothing for x86-64 executables that a later layer deletes or replaces with an arm64 one'
+               Layers = @([ordered]@{ 'var/runtime/bin/tool' = 0x3E; 'usr/local/bin/x' = 0x3E }, [ordered]@{ 'var/runtime/bin/.wh.tool' = 'text'; 'usr/local/bin/x' = 0xB7 })
+               Reserved = @(); Foreign = @() }
             @{ Case = 'an x86-64 executable in an arm64 image'
                Layers = @([ordered]@{ 'var/runtime/bin/tool' = 0x3E })
                Reserved = @(); Foreign = @('linux/arm64: /var/runtime/bin/tool') }

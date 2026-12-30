@@ -1,6 +1,6 @@
 ### AWS.ToolExtras.LambdaPSRuntime PowerShell Module (1.1.0)
 * A new runtime project's Dockerfile builds both architectures without an emulator: its download and compile steps run on the build machine, and the image installs the pinned pwsh tarball. A single x86_64 image still installs Microsoft's signed RPM.
-* An edited Dockerfile's pushed ECR image is checked from its layers for files in `/opt`, `/var/task` and `/tmp`, and for executables built for the other architecture, which needs `ecr:GetDownloadUrlForLayer`. A pushed image from the scaffolded Dockerfile is no longer started with `docker run` to check it.
+* An edited Dockerfile's pushed ECR image is checked from its layers for files in `/opt`, `/var/task` and `/tmp`, and for executables built for the other architecture, which needs `ecr:BatchGetImage` and `ecr:GetDownloadUrlForLayer`. A pushed image from the scaffolded Dockerfile is no longer started with `docker run` to check it.
 
 ## Release 2026-12-22
 
