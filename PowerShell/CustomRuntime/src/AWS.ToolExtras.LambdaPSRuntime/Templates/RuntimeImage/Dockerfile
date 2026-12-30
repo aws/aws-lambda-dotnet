@@ -46,7 +46,7 @@ RUN set -eu; \
     get() { \
         case "$1" in x64) sum="$PWSH_X64_SHA256" ;; arm64) sum="$PWSH_ARM64_SHA256" ;; esac; \
         case "$sum" in \
-            [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]*) ;; \
+            [0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]*) ;; \
             *) echo "No pinned SHA256 for the pwsh ${PWSH_VERSION} $1 tarball; cannot build from the tarball. Build linux/amd64 with --build-arg PWSH_SOURCE=rpm, as Build-LambdaPSRuntimeImage -Architecture x86_64 does, or use a pwsh release with a pinned SHA256." >&2; exit 1 ;; \
         esac; \
         curl -sSLf --retry __DOWNLOAD_RETRY_COUNT__ --retry-delay __DOWNLOAD_RETRY_DELAY__ --connect-timeout __DOWNLOAD_CONNECT_TIMEOUT__ --max-time __DOWNLOAD_OPERATION_TIMEOUT__ -o /tmp/pwsh.tar.gz \

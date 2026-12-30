@@ -42,9 +42,9 @@ function Test-LambdaPSBootstrapGlobalization {
         [string]$Target = 'CMR'
     )
 
-    # CMR and Container images install pwsh with libicu via the RPM, so invariant mode is not needed.
+    # CMR and Container images have ICU (libicu with the RPM, or Microsoft's ICU next to the tarball), so invariant mode is not needed.
     if ($Target -ne 'Layer' -and $Target -ne 'SelfContainedZip') {
-        return New-LambdaPSFinding -RuleId 'R-Globalization' -Passed $true -Message 'Not applicable: CMR and container images install pwsh with libicu, so invariant globalization is not required.'
+        return New-LambdaPSFinding -RuleId 'R-Globalization' -Passed $true -Message 'Not applicable: CMR and container images have ICU, so invariant globalization is not required.'
     }
     if ($Bootstrap.Unrecognised.Count -gt 0) {
         return New-LambdaPSUnverifiedFinding -RuleId 'R-Globalization' -Construct $Bootstrap.Unrecognised -Check 'the pwsh that runs runtime.ps1 starts with DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 (or true).'
