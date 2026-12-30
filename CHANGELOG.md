@@ -1,5 +1,5 @@
 ### AWS.ToolExtras.LambdaPSRuntime PowerShell Module (1.1.0)
-* The scaffolded Dockerfile builds both architectures without an emulator: its download and compile steps run on the build machine, and the image installs the pinned pwsh tarball. A single x86_64 image still installs Microsoft's signed RPM.
+* A new runtime project's Dockerfile builds both architectures without an emulator: its download and compile steps run on the build machine, and the image installs the pinned pwsh tarball. A single x86_64 image still installs Microsoft's signed RPM.
 
 ## Release 2026-12-22
 

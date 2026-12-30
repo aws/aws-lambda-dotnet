@@ -27,8 +27,8 @@
         OperationTimeoutSeconds = 60
     }
 
-    # The ICU libraries the no-Docker runtime image puts next to pwsh (app-local ICU), so cultures work
-    # as in the Docker image, which installs libicu. They come from Microsoft's
+    # The ICU libraries the no-Docker and tarball Docker images put next to pwsh (app-local ICU), so
+    # cultures work as in the RPM image, which installs libicu. They come from Microsoft's
     # Microsoft.ICU.ICU4C.Runtime.linux-<x64|arm64> NuGet packages; Sha256 is of each .nupkg.
     Icu           = @{
         Version    = '72.1.0.3'
@@ -50,7 +50,7 @@
     # SHA256 of the official PowerShell Linux release tarballs
     # (powershell-<version>-linux-<x64|arm64>.tar.gz on the PowerShell GitHub releases page). The
     # Layer and self-contained .zip packages verify their download against these, and the CMR and
-    # Container images verify the arm64 tarball against them (Microsoft publishes no aarch64 RPM).
+    # Container images verify every tarball they install against them (all but a single x86_64 Docker build).
     # A release's hashes stay when DefaultPatch moves past it, so a project that pins an older
     # release still builds.
     ArchiveSha256 = @{
