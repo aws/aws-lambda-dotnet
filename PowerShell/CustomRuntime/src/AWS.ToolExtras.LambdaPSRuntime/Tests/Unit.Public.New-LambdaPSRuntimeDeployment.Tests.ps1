@@ -23,6 +23,7 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
         Push-Location $TestDrive
         Mock 'Get-LambdaPSDockerBuilderPlatform' -ModuleName $script:moduleName -MockWith { }
         Mock 'Resolve-LambdaPSDockerBuilder' -ModuleName $script:moduleName -MockWith { }
+        Mock 'Import-LambdaPSOciBuilder' -ModuleName $script:moduleName -MockWith { }
         Mock 'Test-LambdaPSContainerRuntime' -ModuleName $script:moduleName -MockWith {
             [PSCustomObject]@{
                 PSTypeName = 'AWS.ToolExtras.LambdaPSRuntime.ContainerRuntime'
@@ -951,7 +952,6 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
         It 'Should build a new runtime for both architectures without Docker, and say so, when -Architecture is not given' {
             # Arrange
             Mock 'Get-LMCRuntime' -ModuleName $script:moduleName -MockWith { throw [LambdaPSTests.Fakes.ResourceNotFoundException]::new('Runtime does not exist') }
-            Mock 'Import-LambdaPSOciBuilder' -ModuleName $script:moduleName -MockWith { }
 
             # Act
             $result = New-LambdaPSRuntimeDeployment -RuntimeName my-ps -PowerShellVersion '7.4.*' -Region us-east-1 -RepositoryName rt -InformationVariable info
@@ -971,7 +971,6 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
             @{ ModuleVersion = '1.1.0'; Case = 'for a pwsh release with no pinned arm64 hash'; ProjectVersion = '7.4.21'; ArmUnpinned = $true; Expected = @('x86_64') }
         ) {
             # Arrange
-            Mock 'Import-LambdaPSOciBuilder' -ModuleName $script:moduleName -MockWith { }
             Mock 'Get-LMCRuntime' -ModuleName $script:moduleName -MockWith { throw [LambdaPSTests.Fakes.ResourceNotFoundException]::new('Runtime does not exist') }
             if ($ArmUnpinned) {
                 Mock 'Get-LambdaPSPwshArchiveHash' -ModuleName $script:moduleName -ParameterFilter { $PwshVersion -eq $ProjectVersion -and $Architecture -eq 'arm64' } -MockWith { $null }
@@ -994,7 +993,6 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
 
         It 'Should refuse a 1.1.0 -ProjectPath with no modules folder in preflight when -Architecture is not given' {
             # Arrange
-            Mock 'Import-LambdaPSOciBuilder' -ModuleName $script:moduleName -MockWith { }
             Mock 'Get-LMCRuntime' -ModuleName $script:moduleName -MockWith { throw [LambdaPSTests.Fakes.ResourceNotFoundException]::new('Runtime does not exist') }
             $project = [System.IO.Path]::Combine($TestDrive, 'kept-no-modules')
             $null = New-LambdaPSRuntimeProject -Path $project -PowerShellVersion '7.4.*' -WarningAction SilentlyContinue
@@ -1010,7 +1008,6 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
             @{ Version = @('x86_64') }, @{ Version = @('x86_64', 'arm64') }
         ) {
             # Arrange
-            Mock 'Import-LambdaPSOciBuilder' -ModuleName $script:moduleName -MockWith { }
             Mock 'Get-LMCRuntimeAlias' -ModuleName $script:moduleName -MockWith {
                 [PSCustomObject]@{ Name = 'default'; RuntimeVersion = 'v1'; Compatibility = [PSCustomObject]@{ Architectures = @('x86_64') } }
             }
@@ -1101,7 +1098,6 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
 
         It 'Should say that the alias can''t go back to one architecture when -Architecture widens it to both' {
             # Arrange
-            Mock 'Import-LambdaPSOciBuilder' -ModuleName $script:moduleName -MockWith { }
             Mock 'Get-LMCRuntimeAlias' -ModuleName $script:moduleName -ParameterFilter { $Name -ceq 'default' } -MockWith {
                 [PSCustomObject]@{ Name = 'default'; RuntimeVersion = 'v1'; Compatibility = [PSCustomObject]@{ Architectures = @('x86_64') } }
             }
@@ -1120,7 +1116,6 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
             @{ Case = 'both, listed in either order'; Aliases = @(@('x86_64', 'arm64'), @('arm64', 'x86_64')); Expected = @('x86_64', 'arm64') }
         ) {
             # Arrange
-            Mock 'Import-LambdaPSOciBuilder' -ModuleName $script:moduleName -MockWith { }
             Mock 'Get-LMCRuntimeAliasList' -ModuleName $script:moduleName -MockWith {
                 for ($i = 0; $i -lt $Aliases.Count; $i++) {
                     [PSCustomObject]@{ Name = "a$i"; RuntimeVersion = "v$i"; Compatibility = [PSCustomObject]@{ Architectures = $Aliases[$i] } }
@@ -1136,7 +1131,6 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
 
         It 'Should build a new alias for what another alias serves when that alias''s version cannot be read' {
             # Arrange
-            Mock 'Import-LambdaPSOciBuilder' -ModuleName $script:moduleName -MockWith { }
             Mock 'Get-LMCRuntimeAliasList' -ModuleName $script:moduleName -MockWith {
                 [PSCustomObject]@{ Name = 'prod'; RuntimeVersion = 'v0'; Compatibility = [PSCustomObject]@{ Architectures = @('arm64') } }
             }
@@ -1152,7 +1146,6 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
 
         It 'Should build an existing runtime with no alias for both architectures, and say so, when -Architecture is not given' {
             # Arrange
-            Mock 'Import-LambdaPSOciBuilder' -ModuleName $script:moduleName -MockWith { }
             Mock 'Get-LMCRuntimeAliasList' -ModuleName $script:moduleName -ParameterFilter { $RuntimeName -eq 'my-ps' } -MockWith { }
 
             # Act
@@ -1177,7 +1170,6 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
 
         It 'Should throw RuntimeImageTagExists when a no-Docker build for both would push over the tag v2-x86_64' {
             # Arrange
-            Mock 'Import-LambdaPSOciBuilder' -ModuleName $script:moduleName -MockWith { }
             Mock 'Get-ECRImageMetadata' -ModuleName $script:moduleName -MockWith {
                 if ($ImageId.ImageTag -ne 'v2-x86_64') { throw [LambdaPSTests.Fakes.ImageNotFoundException]::new('The image does not exist') }
                 [PSCustomObject]@{ ImageTags = @('v2-x86_64') }
@@ -1191,7 +1183,6 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
 
         It 'Should name the version past a both build''s per-architecture tag' {
             # Arrange
-            Mock 'Import-LambdaPSOciBuilder' -ModuleName $script:moduleName -MockWith { }
             Mock 'Get-ECRImageMetadata' -ModuleName $script:moduleName -MockWith {
                 if ($ImageId) { throw [LambdaPSTests.Fakes.ImageNotFoundException]::new('The image does not exist') }
                 [PSCustomObject]@{ ImageTags = @("$script:defaultVersion-arm64") }
