@@ -18,7 +18,7 @@ function Build-LambdaPSRuntimeImage {
 
         The exact recipe issued is:
 
-            docker buildx build --provenance=false --sbom=false [--pull] --platform <linux/amd64|linux/arm64>
+            docker buildx build --provenance=false --sbom=false [--pull] [--build-arg PWSH_SOURCE=rpm] --platform <linux/amd64|linux/arm64>
                 --load -t <Tag> <Path>                                                 (local)
                 --output type=image,oci-mediatypes=false,push=true --metadata-file <temp>
                 -t <ImageUri> <Path>                                                   (-ImageUri)
@@ -30,7 +30,8 @@ function Build-LambdaPSRuntimeImage {
         <registry>/<repository>@<digest>. With docker's default builder (the docker driver), the pushed
         image is also stored in the local docker image store under -ImageUri; with a docker-container
         builder, the reserved-path check below pulls it there. Remove it with
-        'docker image rm <ImageUri>' when it is not needed.
+        'docker image rm <ImageUri>' when it is not needed. An x86_64 image installs Microsoft's signed RPM
+        (PWSH_SOURCE=rpm); an arm64 image installs the pinned tarball.
 
         After the build, a runtime image (lambdaps-runtime.json Target CMR) is checked for files in
         /opt, /var/task and /tmp, which Lambda hides at run time, with 'docker run --rm --network none
@@ -51,7 +52,8 @@ function Build-LambdaPSRuntimeImage {
         cultures work as in the Docker image, which installs libicu.
 
         Errors it can raise, by error ID: ProjectNotFound, DockerfileNotFound, DriveNotFound,
-        PathNotFileSystem, PwshArm64HashNotPinned, DockerNotFound, DockerBuildxNotFound and
+        PathNotFileSystem, PwshArm64HashNotPinned, PwshX64HashNotPinned (a Docker arm64 build of a pwsh
+        release with no pinned x64 hash), DockerNotFound, DockerBuildxNotFound and
         DockerDaemonNotRunning (the preflight, Test-LambdaPSContainerRuntime), ExternalToolFailed (docker exited with a non-zero code),
         and ReservedPathNotEmpty (the built runtime image has files in /opt, /var/task or /tmp); for
         a no-Docker build NoDockerLocalBuild, DockerfileModified, PwshX64HashNotPinned (an x86_64 build of a
@@ -229,6 +231,11 @@ function Build-LambdaPSRuntimeImage {
             }
         }
         $containerRuntime = $resolved.ContainerRuntime
+        # A Docker build for arm64 installs the tarball, and its first stage may run on an x86_64 host.
+        if ($Architecture -eq 'arm64' -and $dockerfileText.Contains('__PWSH_X64_SHA256__')) {
+            $pwshVersion = if ($dockerfileText -match '(?m)^ARG PWSH_VERSION=(\d+\.\d+\.\d+)\s*$') { $Matches[1] } else { '0.0.0' }
+            $PSCmdlet.ThrowTerminatingError((New-LambdaPSPwshX64HashNotPinnedError -PwshVersion $pwshVersion))
+        }
 
         $dockerArgs = [System.Collections.Generic.List[string]]::new()
         $dockerArgs.Add('buildx')
@@ -239,6 +246,11 @@ function Build-LambdaPSRuntimeImage {
         # Docker v2 Schema 2 manifest this recipe produces.
         $dockerArgs.Add('--sbom=false')
         if ($Pull) { $dockerArgs.Add('--pull') }
+        # An x86_64 image installs Microsoft's signed RPM; the Dockerfile's default, the tarball, serves arm64.
+        if ($Architecture -eq 'x86_64') {
+            $dockerArgs.Add('--build-arg')
+            $dockerArgs.Add('PWSH_SOURCE=rpm')
+        }
         if ($push) {
             # Direct single-step push: type=image + oci-mediatypes=false pushes a Docker v2
             # Schema 2 manifest straight to the registry.
