@@ -194,9 +194,6 @@ function Build-LambdaPSRuntimeImage {
                     'PwshArm64HashNotPinned', [System.Management.Automation.ErrorCategory]::InvalidArgument, $dockerfilePath))
         }
 
-        $marker = try { Get-LambdaPSProjectMarker -Path $root } catch { $null }
-        $dockerfileModified = Test-LambdaPSDockerfileModified -Path $root
-
         # The same docker and buildx check as the deploy preflight (DockerNotFound / DockerBuildxNotFound).
         # The build runs the docker program it found, so a docker function or alias cannot stand in for it.
         # Auto falls back to the no-Docker builder only when that check fails and the image is pushed.
@@ -326,7 +323,8 @@ function Build-LambdaPSRuntimeImage {
         # RUN steps can't be judged from the Dockerfile's text, so list the built image instead. Only a
         # project marked as a runtime image is checked: a function image's code belongs in /var/task. A
         # pushed image from the scaffolded Dockerfile isn't, since that Dockerfile leaves the paths empty.
-        # A pushed ECR image is read from its layers, which covers every platform without running it.
+        $marker = try { Get-LambdaPSProjectMarker -Path $root } catch { $null }
+        $dockerfileModified = Test-LambdaPSDockerfileModified -Path $root
         $ecrPush = if ($push -and $ImageUri -match '\A(?<account>[0-9]{12})\.dkr\.ecr\.(?<region>[a-z0-9-]+)\.[^/]+/(?<repository>[^:@]+)') { $Matches }
         if ($marker -and $marker.Target -eq 'CMR' -and $push -and $dockerfileModified -and $ecrPush) {
             $credentialParameter = Get-LambdaPSCredentialParameter -BoundParameters $PSBoundParameters -SessionState $PSCmdlet.SessionState
