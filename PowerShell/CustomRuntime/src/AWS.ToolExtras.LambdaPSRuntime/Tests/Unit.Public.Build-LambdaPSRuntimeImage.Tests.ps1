@@ -234,6 +234,7 @@ Describe 'Build-LambdaPSRuntimeImage' -Tag 'Unit' {
 
             Should -Invoke -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -CommandName 'Invoke-LambdaPSExternalTool' -Times 1 -Exactly -ParameterFilter {
                 $ArgumentList -contains 'type=image,oci-mediatypes=false,push=true' -and
+                $ArgumentList[[array]::IndexOf($ArgumentList, '--build-arg') + 1] -eq 'PWSH_SOURCE=rpm' -and
                 $ArgumentList -contains '--provenance=false' -and
                 $ArgumentList -contains '--sbom=false' -and
                 $ArgumentList -notcontains '--load' -and

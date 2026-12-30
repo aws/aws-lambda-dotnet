@@ -1036,7 +1036,7 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
             # Assert
             $result.Architectures | Should -Be @('x86_64', 'arm64')
             Should -Invoke 'Build-LambdaPSRuntimeImage' -ModuleName $script:moduleName -Times 1 -Exactly -ParameterFilter {
-                ($Architecture -join ',') -eq 'x86_64,arm64' -and $DockerBuilder -eq 'ci-builder' -and $ImageUri
+                ($Architecture -join ',') -eq 'x86_64,arm64' -and $DockerBuilder -eq 'ci-builder' -and $ImageUri -and $BuildMethod -eq 'Docker'
             }
             Should -Invoke 'Build-LambdaPSRuntimeImage' -ModuleName $script:moduleName -Times 0 -Exactly -ParameterFilter { $Tag }
         }
