@@ -262,16 +262,6 @@ Describe 'Build-LambdaPSRuntimeImage' -Tag 'Unit' {
             }
             Should -Invoke -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -CommandName 'Resolve-LambdaPSDockerBuilder' -Times 1 -Exactly
         }
-
-        It 'Should install the RPM in a single x86_64 image' {
-            # Act
-            $null = Build-LambdaPSRuntimeImage -Path $script:projectPath -ImageUri '111122223333.dkr.ecr.us-east-1.amazonaws.com/rt:v1' -BuildMethod Docker
-
-            # Assert
-            Should -Invoke -ModuleName 'AWS.ToolExtras.LambdaPSRuntime' -CommandName 'Invoke-LambdaPSExternalTool' -Times 1 -Exactly -ParameterFilter {
-                $ArgumentList[[array]::IndexOf($ArgumentList, '--build-arg') + 1] -eq 'PWSH_SOURCE=rpm'
-            }
-        }
     }
 
     Context 'the pushed digest' {

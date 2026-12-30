@@ -51,7 +51,7 @@ function Build-LambdaPSRuntimeImage {
         ECR repository, set its policy or log docker in to it: New-LambdaPSRuntimeDeployment does
         all three, or use New-ECRRepository, Set-ECRRepositoryPolicy and Get-ECRLoginCommand.
 
-        -BuildMethod NoDocker (or Auto, when docker or buildx is missing, and always for both architectures) builds and pushes the image
+        -BuildMethod NoDocker (or Auto, when docker or buildx is missing, and for both architectures of an unedited Dockerfile) builds and pushes the image
         without Docker, with the AWS.OCI.Builder library that ships in the module. It builds the recipe
         of the Dockerfile the module scaffolds (see Get-LambdaPSOciImagePlan), so it refuses a project
         whose Dockerfile was edited, and it can only push (-ImageUri). It reads an ECR authorization

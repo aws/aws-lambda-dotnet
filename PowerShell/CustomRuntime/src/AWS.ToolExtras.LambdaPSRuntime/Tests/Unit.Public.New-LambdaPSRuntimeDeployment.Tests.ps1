@@ -1038,6 +1038,7 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
             Should -Invoke 'Build-LambdaPSRuntimeImage' -ModuleName $script:moduleName -Times 1 -Exactly -ParameterFilter {
                 ($Architecture -join ',') -eq 'x86_64,arm64' -and $DockerBuilder -eq 'ci-builder' -and $ImageUri
             }
+            Should -Invoke 'Build-LambdaPSRuntimeImage' -ModuleName $script:moduleName -Times 0 -Exactly -ParameterFilter { $Tag }
         }
 
         It 'Should build a new runtime for x86_64, with a warning, when no builder can build both and -Architecture is not given' {
@@ -1172,15 +1173,6 @@ Describe 'New-LambdaPSRuntimeDeployment' -Tag 'Unit' {
             # Assert
             $result.Architectures | Should -Be @('x86_64')
             @($warned | Where-Object { "$_" -like '*lambda:ListRuntimeAliases*-Architecture*' }).Count | Should -Be 1
-        }
-
-        It 'Should push a Docker build for both architectures without a local build' {
-            # Act
-            $null = New-LambdaPSRuntimeDeployment -RuntimeName my-ps -PowerShellVersion '7.4.*' -Region us-east-1 -RepositoryName rt -Architecture x86_64, arm64 -BuildMethod Docker
-
-            # Assert
-            Should -Invoke 'Build-LambdaPSRuntimeImage' -ModuleName $script:moduleName -Times 1 -Exactly -ParameterFilter { $ImageUri -and $BuildMethod -eq 'Docker' }
-            Should -Invoke 'Build-LambdaPSRuntimeImage' -ModuleName $script:moduleName -Times 0 -Exactly -ParameterFilter { $Tag }
         }
 
         It 'Should throw RuntimeImageTagExists when a no-Docker build for both would push over the tag v2-x86_64' {

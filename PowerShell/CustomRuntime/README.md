@@ -23,9 +23,7 @@ image. This module automates building and deploying it. It lives deliberately ou
   A Docker build for both uses a buildx builder that can build both: `-DockerBuilder`, `BUILDX_BUILDER`,
   the one `docker buildx use` selected, or Docker's own on the containerd image store (Docker Desktop,
   Docker 29). A step added after the Dockerfile's final `FROM` runs on each platform, so it needs a
-  builder that emulates the other one. Where no builder can build both, a new runtime deployed without
-  `-Architecture` builds x86_64, with a warning, and `-Architecture x86_64, arm64` fails with
-  `DockerBuilderNotAvailable`. Docker is the only
+  builder that emulates the other one. Docker is the only
   container CLI this module supports. The image build emits a Docker v2 Schema 2 manifest per architecture, under a
   manifest list for both, with buildx's `--provenance=false`, `--sbom=false` and `oci-mediatypes=false`. Lambda also accepts
   OCI images, so other CLIs can build one too, but the module builds and tests with Docker only.
@@ -142,8 +140,8 @@ emit `linux/arm64`. Without `-Architecture`, a new runtime, or one with no alias
 what the alias's version serves; a new alias of an existing runtime gets what all its aliases serve when they match,
 else x86_64. A `-ProjectPath` project scaffolded before 1.1.0, or an exact `-PowerShellVersion` release without
 pinned tarball hashes for both, builds a new runtime for x86_64, as does a Docker build where no builder can
-build both; pass `-Architecture x86_64, arm64` to fail with `DockerBuilderNotAvailable` instead. Once an alias
-serves both architectures, Lambda never lets it move back to a version for one. Lambda refuses to move an alias to a version that drops one of its
+build both; pass `-Architecture x86_64, arm64` to fail with `DockerBuilderNotAvailable` instead.
+Lambda refuses to move an alias to a version that drops one of its
 architectures, so the deploy stops with `AliasArchitectureDropped` before anything is built, under
 `-WhatIf` too. `New-LambdaPSFunctionDeployment` reads the architecture from the alias's version: omit
 `-Architecture` and the function takes the runtime's; state one that differs and the deploy stops
