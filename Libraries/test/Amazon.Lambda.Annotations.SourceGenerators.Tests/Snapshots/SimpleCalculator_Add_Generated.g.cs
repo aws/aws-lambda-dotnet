@@ -23,7 +23,7 @@ namespace TestServerlessApp
     [global::System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     public class SimpleCalculator_Add_Generated
     {
-        private readonly ServiceProvider serviceProvider;
+        private readonly IServiceProvider serviceProvider;
 
         /// <summary>
         /// Default constructor. This constructor is used by Lambda to construct the instance. When invoked in a Lambda environment

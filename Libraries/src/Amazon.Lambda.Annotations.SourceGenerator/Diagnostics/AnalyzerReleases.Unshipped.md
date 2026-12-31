@@ -29,3 +29,4 @@ AWSLambda0143 | AWSLambdaCSharpGenerator | Info | DurableExecution function with
 AWSLambda0144 | AWSLambdaCSharpGenerator | Error | Invalid DurableExecutionAttribute
 AWSLambda0145 | AWSLambdaCSharpGenerator | Warning | Durable execution envelope types not registered with JsonSerializerContext
 AWSLambda0146 | AWSLambdaCSharpGenerator | Error | Unsupported Header Parameter Type
+AWSLambda0147 | AWSLambdaCSharpGenerator | Error | Invalid BuildServiceProvider method

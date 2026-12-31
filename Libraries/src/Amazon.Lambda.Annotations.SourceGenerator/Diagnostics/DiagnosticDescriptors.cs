@@ -337,5 +337,12 @@ namespace Amazon.Lambda.Annotations.SourceGenerator.Diagnostics
             category: "AWSLambdaCSharpGenerator",
             DiagnosticSeverity.Error,
             isEnabledByDefault: true);
+
+        public static readonly DiagnosticDescriptor InvalidBuildServiceProviderMethod = new DiagnosticDescriptor(id: "AWSLambda0147",
+            title: "Invalid BuildServiceProvider method",
+            messageFormat: "The BuildServiceProvider method on the Startup class must take a single IServiceCollection parameter and return IServiceProvider or a type implementing it: {0}",
+            category: "AWSLambdaCSharpGenerator",
+            DiagnosticSeverity.Error,
+            isEnabledByDefault: true);
     }
 }
