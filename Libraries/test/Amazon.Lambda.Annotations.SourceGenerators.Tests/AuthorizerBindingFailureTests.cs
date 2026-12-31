@@ -138,6 +138,73 @@ namespace TestApp
             new object[] { "" },
         };
 
+        // The generated handler is emitted into Acme.EventDistributor.Trigger, where "Common" binds to the
+        // Acme.Common namespace instead of the global Common namespace that declares the user's types.
+        public static IEnumerable<object[]> NamespaceShadowedHandlers => new List<object[]>
+        {
+            new object[] { "FromServices parameter", "public int Handle([FromServices] Processor processor) => 1;" },
+            new object[] { "FromBody parameter", "[HttpApi(LambdaHttpMethod.Post, \"/messages\")] public int Handle([FromBody] Message message) => 1;" },
+            new object[] { "Event parameter and return type", "public Result Handle(Message message) => new Result();" },
+            new object[] { "Generic Task return type", "public Task<Result> Handle(Message message) => Task.FromResult(new Result());" },
+            new object[] { "Generic event parameter type", "public Task Handle(List<Message> messages) => Task.CompletedTask;" },
+        };
+
+        [Theory]
+        [MemberData(nameof(NamespaceShadowedHandlers))]
+        public void GeneratedHandler_ResolvesTypesFromGlobalNamespaceWhenNestedNamespaceShadowsThem(string scenario, string handlerMethod)
+        {
+            var assembly = CompileWithGenerator(NamespaceShadowedSource(handlerMethod, shadowingNamespace: "namespace Acme.Common { namespace Lambda { } }"));
+            Assert.True(assembly.GetType("Acme.EventDistributor.Trigger.Handler_Handle_Generated") != null, scenario);
+        }
+
+        [Fact]
+        public void GeneratedHandler_ResolvesTypesFromGlobalNamespaceWhenReferencedAssemblyShadowsThem()
+        {
+            // The shadowing Acme.Common namespace comes from a referenced library rather than the user's source.
+            var library = CSharpCompilation.Create(
+                "SharedLibrary",
+                new[] { CSharpSyntaxTree.ParseText("namespace Acme.Common { public class SharedType { } }") },
+                BuildReferences(),
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            using var libraryStream = new MemoryStream();
+            var libraryResult = library.Emit(libraryStream);
+            Assert.True(libraryResult.Success, string.Join("\n", libraryResult.Diagnostics));
+
+            var assembly = CompileWithGenerator(
+                NamespaceShadowedSource("public Result Handle([FromServices] Processor processor, Message message) => new Result();", shadowingNamespace: string.Empty),
+                MetadataReference.CreateFromImage(libraryStream.ToArray()));
+            Assert.NotNull(assembly.GetType("Acme.EventDistributor.Trigger.Handler_Handle_Generated"));
+        }
+
+        private static string NamespaceShadowedSource(string handlerMethod, string shadowingNamespace)
+        {
+            return @"using System.Collections.Generic;
+using System.Threading.Tasks;
+using Common.Lambda.Queue;
+using Amazon.Lambda.Annotations;
+using Amazon.Lambda.Annotations.APIGateway;
+using Microsoft.Extensions.DependencyInjection;
+[assembly: Amazon.Lambda.Core.LambdaSerializer(typeof(Amazon.Lambda.Serialization.SystemTextJson.DefaultLambdaJsonSerializer))]
+
+namespace Common.Lambda.Queue
+{
+    public class Processor { }
+    public class Message { }
+    public class Result { }
+}
+" + shadowingNamespace + @"
+namespace Acme.EventDistributor.Trigger
+{
+    [LambdaStartup]
+    public class Startup { public void ConfigureServices(IServiceCollection services) { } }
+    public class Handler
+    {
+        [LambdaFunction]
+        " + handlerMethod + @"
+    }
+}";
+        }
+
         [Theory]
         [MemberData(nameof(MalformedValues))]
         public async Task HttpApiSimple_IAuthorizerResult_DeniesOnMalformedHeader(string value)
@@ -328,7 +395,9 @@ namespace TestApp
             return result;
         }
 
-        private static Assembly CompileWithGenerator()
+        private static Assembly CompileWithGenerator() => CompileWithGenerator(UserSource);
+
+        private static Assembly CompileWithGenerator(string userSource, params MetadataReference[] additionalReferences)
         {
             // The generator only runs when the source file is inside a project directory and writes the
             // serverless.template there, so use an isolated temporary project directory.
@@ -336,13 +405,13 @@ namespace TestApp
             Directory.CreateDirectory(projectDirectory);
             File.WriteAllText(Path.Combine(projectDirectory, "TestApp.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>");
             var sourcePath = Path.Combine(projectDirectory, "Authorizers.cs");
-            File.WriteAllText(sourcePath, UserSource);
+            File.WriteAllText(sourcePath, userSource);
 
             var parseOptions = new CSharpParseOptions(LanguageVersion.Latest, preprocessorSymbols: new[] { "NET8_0_OR_GREATER" });
             var compilation = CSharpCompilation.Create(
                 "AuthorizerBindingFailureTests",
-                new[] { CSharpSyntaxTree.ParseText(UserSource, parseOptions, sourcePath) },
-                BuildReferences(),
+                new[] { CSharpSyntaxTree.ParseText(userSource, parseOptions, sourcePath) },
+                BuildReferences().Concat(additionalReferences),
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 
             CSharpGeneratorDriver

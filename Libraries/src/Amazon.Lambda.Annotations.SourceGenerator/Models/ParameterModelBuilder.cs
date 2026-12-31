@@ -21,7 +21,7 @@ namespace Amazon.Lambda.Annotations.SourceGenerator.Models
                 models.Add(new ParameterModel
                 {
                     Name = parameter.Name,
-                    Type = TypeModelBuilder.Build(parameter.Type, context),
+                    Type = TypeModelBuilder.Build(parameter.Type, context, methodSymbol.ContainingNamespace),
                     Attributes = parameter.GetAttributes().Select(att => AttributeModelBuilder.Build(att, context)).ToList()
                 });
             }
