@@ -1,0 +1,11 @@
+{
+  "Projects": [
+    {
+      "Name": "Amazon.Lambda.AspNetCoreServer",
+      "Type": "Patch",
+      "ChangelogMessages": [
+        "Set a Content-Type on error responses without a body from ApplicationLoadBalancerFunction, so the load balancer does not serve them as application/octet-stream"
+      ]
+    }
+  ]
+}

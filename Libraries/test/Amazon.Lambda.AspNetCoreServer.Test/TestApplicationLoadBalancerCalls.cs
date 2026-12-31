@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -233,6 +234,57 @@ namespace Amazon.Lambda.AspNetCoreServer.Test
 
             var root = JObject.Parse(response.Body);
             Assert.Equal(expectedRawTarget, root["RawTarget"]?.ToString());
+        }
+
+        // Without a Content-Type the load balancer serves the response as application/octet-stream,
+        // which Chrome reports as ERR_INVALID_RESPONSE. https://github.com/aws/aws-lambda-dotnet/issues/1923
+        [Theory]
+        [InlineData("DELETE", "/api/redirecttest", 405)]
+        [InlineData("GET", "/api/errortests", 500)]
+        public async Task TestEmptyErrorResponseHasContentType(string method, string path, int expectedStatusCode)
+        {
+            var response = await new ALBLambdaFunction().FunctionHandlerAsync(new ApplicationLoadBalancerRequest
+            {
+                HttpMethod = method,
+                Path = path,
+                Headers = new Dictionary<string, string> { { "host", "localhost" } }
+            }, new TestLambdaContext());
+
+            Assert.Equal(expectedStatusCode, response.StatusCode);
+            Assert.True(string.IsNullOrEmpty(response.Body));
+            Assert.Equal("text/plain", response.Headers["Content-Type"]);
+        }
+
+        [Theory]
+        [InlineData("DELETE", "/api/redirecttest", 405)]
+        [InlineData("GET", "/api/errortests", 500)]
+        public async Task TestEmptyErrorResponseHasContentTypeMV(string method, string path, int expectedStatusCode)
+        {
+            var response = await new ALBLambdaFunction().FunctionHandlerAsync(new ApplicationLoadBalancerRequest
+            {
+                HttpMethod = method,
+                Path = path,
+                MultiValueHeaders = new Dictionary<string, IList<string>> { { "host", new List<string> { "localhost" } } }
+            }, new TestLambdaContext());
+
+            Assert.Equal(expectedStatusCode, response.StatusCode);
+            Assert.True(string.IsNullOrEmpty(response.Body));
+            Assert.Equal(new[] { "text/plain" }, response.MultiValueHeaders["Content-Type"]);
+        }
+
+        [Fact]
+        public async Task TestEmptyNonErrorResponseIsNotGivenContentType()
+        {
+            var response = await new ALBLambdaFunction().FunctionHandlerAsync(new ApplicationLoadBalancerRequest
+            {
+                HttpMethod = "GET",
+                Path = "/api/redirecttest",
+                Headers = new Dictionary<string, string> { { "host", "localhost" } }
+            }, new TestLambdaContext());
+
+            Assert.Equal(302, response.StatusCode);
+            Assert.True(string.IsNullOrEmpty(response.Body));
+            Assert.False(response.Headers.ContainsKey("Content-Type"));
         }
 
         private async Task<ApplicationLoadBalancerResponse> InvokeApplicationLoadBalancerRequest(string fileName)

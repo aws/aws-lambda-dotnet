@@ -203,6 +203,21 @@ namespace Amazon.Lambda.AspNetCoreServer
             }
 #pragma warning restore CS0618
 
+            // ASP.NET Core does not set a Content-Type on an error that has no body, such as an unmatched route or a 401 challenge.
+            // The load balancer serves a Lambda response without one as application/octet-stream, which browsers handle as a
+            // failed download (ERR_INVALID_RESPONSE in Chrome) instead of showing the error.
+            if (string.IsNullOrEmpty(contentType) && response.StatusCode >= 400 && string.IsNullOrEmpty(response.Body))
+            {
+                if (response.MultiValueHeaders != null)
+                {
+                    response.MultiValueHeaders["Content-Type"] = new List<string> { "text/plain" };
+                }
+                else if (response.Headers != null)
+                {
+                    response.Headers["Content-Type"] = "text/plain";
+                }
+            }
+
             PostMarshallResponseFeature(responseFeatures, response, lambdaContext);
 
             _logger.LogDebug($"Response Base 64 Encoded: {response.IsBase64Encoded}");
