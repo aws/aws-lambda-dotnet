@@ -208,11 +208,11 @@ namespace Amazon.Lambda.AspNetCoreServer
             // failed download (ERR_INVALID_RESPONSE in Chrome) instead of showing the error.
             if (string.IsNullOrEmpty(contentType) && response.StatusCode >= 400 && string.IsNullOrEmpty(response.Body))
             {
-                if (response.MultiValueHeaders != null)
+                if (_multiHeaderValuesEnabled)
                 {
                     response.MultiValueHeaders["Content-Type"] = new List<string> { "text/plain" };
                 }
-                else if (response.Headers != null)
+                else
                 {
                     response.Headers["Content-Type"] = "text/plain";
                 }
