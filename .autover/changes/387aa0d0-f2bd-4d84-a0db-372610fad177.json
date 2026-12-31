@@ -1,0 +1,11 @@
+{
+  "Projects": [
+    {
+      "Name": "Amazon.Lambda.Annotations",
+      "Type": "Minor",
+      "ChangelogMessages": [
+        "Add support for an alternate IServiceProvider implementation via a custom BuildServiceProvider method on the Lambda startup class."
+      ]
+    }
+  ]
+}
