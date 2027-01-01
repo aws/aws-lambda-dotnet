@@ -57,7 +57,7 @@ jobs:
           user: ${{ secrets.NUGET_USER }}
 
       # v6.3.0
-      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
         with:
           role-to-assume: ${{ secrets.NUGET_KEY_WRITER_ROLE_ARN }}
           aws-region: ${{ inputs.region }}

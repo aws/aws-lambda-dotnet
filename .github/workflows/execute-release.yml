@@ -49,7 +49,7 @@ jobs:
     steps:
       # Assume an AWS role that can read the deploy key and start the pipelines.
       - name: Configure AWS Credentials
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           # zizmor: ignore[secrets-outside-env] secret is a role ARN (an identifier, not
           # a credential); access is gated by the role's AWS OIDC trust policy, so a
@@ -58,7 +58,7 @@ jobs:
           aws-region: us-west-2
       # Retrieve the per-repo deploy key from Secrets Manager (push to the trunk runs over SSH).
       - name: Retrieve secrets from AWS Secrets Manager
-        uses: aws-actions/aws-secretsmanager-get-secrets@2297f9a879480a9e3af9b293ed15c70caf8e1c88 #v3
+        uses: aws-actions/aws-secretsmanager-get-secrets@bead814eeb03652a37ff9666716466c9148f14c5 #v4.0.1
         with:
           secret-ids: |
             DEPLOY_KEY, prod/devops/aws-lambda-dotnet-deploy-key
@@ -75,7 +75,7 @@ jobs:
           persist-credentials: true
       # .NET 9 is needed for AutoVer.
       - name: Setup .NET 9.0
-        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 #v6.0.0
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 #v6.1.0
         with:
           dotnet-version: 9.0.x
       - name: Install AutoVer
@@ -116,7 +116,7 @@ jobs:
       # so the pipeline calls below run same-account. The role above (release-workflow) only
       # reads the deploy key; this one only starts these pipelines.
       - name: Configure AWS Credentials for the pipeline account
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           # zizmor: ignore[secrets-outside-env] role ARN, gated by AWS OIDC trust policy.
           role-to-assume: ${{ secrets.EXECUTE_RELEASE_ROLE_ARN }}
